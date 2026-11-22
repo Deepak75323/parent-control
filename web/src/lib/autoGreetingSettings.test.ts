@@ -14,7 +14,7 @@ describe('validateAutoGreetingForm', () => {
         morningMessage: 'good morning baby',
         eveningMessage: 'good night baby',
       }),
-    ).toMatch(/chat room/i);
+    ).toMatch(/notebook/i);
   });
 
   it('requires morning and evening messages when enabling', () => {

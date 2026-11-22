@@ -139,8 +139,8 @@ export function SettingsScreen({navigation}: Props) {
             <Text style={styles.toggleTitle}>Share presence</Text>
             <Text style={styles.toggleSub}>
               {sharePresenceEnabled
-                ? 'Partner can see Online / Last seen in 2-person chats'
-                : 'Online / Last seen hidden from chat partners'}
+                ? 'Partner can see Online / Last seen in 2-person notebooks'
+                : 'Online / Last seen hidden from notebook partners'}
             </Text>
           </View>
           {presenceLoading ? (

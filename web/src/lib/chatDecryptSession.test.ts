@@ -66,7 +66,7 @@ describe('chatDecryptSession', () => {
     const code = '987123';
     await openChatDecryptSession(code, salt);
     await expect(encodeOutgoingChatBody(`do not share ${code}`)).rejects.toThrow(
-      /must not be sent in chat/,
+      /must not be sent in notes/,
     );
   });
 });

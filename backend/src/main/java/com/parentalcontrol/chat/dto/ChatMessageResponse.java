@@ -44,4 +44,6 @@ public class ChatMessageResponse {
   ChatMessageReplyPreview replyTo;
   /** Emoji reactions grouped by emoji. */
   List<ChatMessageReactionSummary> reactions;
+  /** Echo of the sender's idempotency key (own messages only) so clients can match optimistic rows. */
+  UUID clientMessageId;
 }

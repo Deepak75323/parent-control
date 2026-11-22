@@ -101,14 +101,14 @@ export function AutoGreetingSettingsCard() {
 
   return (
     <div className="card">
-      <h2>Auto chat greetings</h2>
+      <h2>Auto note greetings</h2>
       <p className="muted">
         When on, the server posts your morning message during the morning window and your evening
         message during the evening window into the selected Notes room (timezone: {timezone}).
       </p>
       <form className="form-row" onSubmit={e => void onSave(e)}>
         <label>
-          Chat room
+          Notebook
           <select value={roomId} onChange={e => setRoomId(e.target.value)}>
             <option value="">Select a room…</option>
             {rooms.map(room => (

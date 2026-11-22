@@ -13,6 +13,7 @@ import com.parentalcontrol.config.PlayIntegrityProperties;
 import com.parentalcontrol.config.SecurityProperties;
 import com.parentalcontrol.config.StompBrokerProperties;
 import com.parentalcontrol.config.StompClusterProperties;
+import com.parentalcontrol.config.TrafficBulkheadProperties;
 import com.parentalcontrol.config.WebSocketProperties;
 import com.parentalcontrol.config.WebrtcProperties;
 import org.springframework.boot.SpringApplication;
@@ -40,7 +41,8 @@ import org.springframework.scheduling.annotation.EnableScheduling;
   ChatAttachmentProperties.class,
   ChatAutoDeleteProperties.class,
   ChatDecryptProperties.class,
-  SecurityProperties.class
+  SecurityProperties.class,
+  TrafficBulkheadProperties.class
 })
 @EnableScheduling
 public class ParentalControlApplication {

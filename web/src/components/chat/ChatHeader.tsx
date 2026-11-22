@@ -179,8 +179,8 @@ export function ChatHeader({
           <button
             type="button"
             className="chat-icon-btn"
-            aria-label="Show parent chat help"
-            title="Parent chat help"
+            aria-label="Show parent notes help"
+            title="Parent notes help"
             disabled={busy}
             onClick={onOpenInfoPanel}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -207,7 +207,7 @@ export function ChatHeader({
           <button
             type="button"
             className={`chat-icon-btn${chatDark ? ' active' : ''}`}
-            aria-label={chatDark ? 'Use light chat' : 'Use dark chat'}
+            aria-label={chatDark ? 'Use light notes' : 'Use dark notes'}
             aria-pressed={chatDark}
             title={chatDark ? 'Light mode' : 'Dark mode'}
             disabled={busy}
@@ -297,7 +297,7 @@ export function ChatHeader({
                     setMenuOpen(false);
                     onOpenInfoPanel();
                   }}>
-                  {compact ? 'Parent chat help' : 'Show parent chat help'}
+                  {compact ? 'Parent notes help' : 'Show parent notes help'}
                 </button>
               ) : null}
               {onToggleInvite ? (

@@ -811,10 +811,10 @@ export function MeetStylePip({onClose}: Props) {
     }
     const roomId = room.id;
     const roomName = room.name;
-    askPip(`Clear messages in "${roomName}" on this device only? Other members will still see the chat.`, async () => {
+    askPip(`Clear messages in "${roomName}" on this device only? Other members will still see the notes.`, async () => {
       await chatApi.clearChat(roomId);
       setMessages([]);
-      setNotice('Chat cleared on this device.');
+      setNotice('Notes cleared on this device.');
     });
   }
 
@@ -927,7 +927,7 @@ export function MeetStylePip({onClose}: Props) {
         <button
           type="button"
           className="meet-dock-main"
-          aria-label={liveCamera ? `Restore live stream for ${deviceName ?? 'device'}` : 'Restore chat'}
+          aria-label={liveCamera ? `Restore live stream for ${deviceName ?? 'device'}` : 'Restore notes'}
           onClick={toggleMinimized}>
           <span className="meet-dock-dot" />
           <span className="meet-dock-title">{dockTitle}</span>
@@ -987,7 +987,7 @@ export function MeetStylePip({onClose}: Props) {
       ) : null}
       <div
         className={`meet-titlebar${liveCamera && !cameraHidden ? ' draggable' : ''}`}
-        title={liveCamera && !cameraHidden ? 'Drag to resize the camera and chat' : undefined}
+        title={liveCamera && !cameraHidden ? 'Drag to resize the camera and notes' : undefined}
         onPointerDown={onBannerPointerDown}
         onPointerMove={onBannerPointerMove}
         onPointerUp={onBannerPointerUp}>
@@ -1048,7 +1048,7 @@ export function MeetStylePip({onClose}: Props) {
                       void startDecrypt();
                     }
                   })}>
-                  {unlocked ? 'Lock chat' : 'Decrypt chat'}
+                  {unlocked ? 'Lock notes' : 'Decrypt notes'}
                 </button>
               ) : null}
               {room.owner ? (
@@ -1084,9 +1084,9 @@ export function MeetStylePip({onClose}: Props) {
                 type="button"
                 role="menuitem"
                 onMouseDown={pressMenu(() => {
-                  void clearNotebook().catch(() => setNotice('Could not clear chat'));
+                  void clearNotebook().catch(() => setNotice('Could not clear notes'));
                 })}>
-                Clear chat
+                Clear notes
               </button>
               {canClearHistoryForEveryone(notebookRole) ? (
                 <button

@@ -61,6 +61,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -72,6 +74,7 @@ public class ChatService {
   private static final Pattern EMAIL_PATTERN =
       Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
 
+  private final ChatFanoutExecutor chatFanoutExecutor;
   private final ChatRoomRepository roomRepository;
   private final ChatRoomMemberRepository memberRepository;
   private final ChatRoomInviteRepository inviteRepository;
@@ -796,7 +799,18 @@ public class ChatService {
   public ChatMessageResponse sendMessage(UUID roomId, SendChatMessageRequest request) {
     UUID userId = SecurityUtils.requireUserId();
     return sendMessageAsUser(
-        userId, roomId, request.getBody(), request.getChannelId(), request.getReplyToMessageId());
+        userId,
+        roomId,
+        request.getBody(),
+        request.getChannelId(),
+        request.getReplyToMessageId(),
+        request.getClientMessageId());
+  }
+
+  @Transactional
+  public ChatMessageResponse sendMessageAsUser(
+      UUID senderUserId, UUID roomId, String rawBody, UUID channelId, UUID replyToMessageId) {
+    return sendMessageAsUser(senderUserId, roomId, rawBody, channelId, replyToMessageId, null);
   }
 
   /**
@@ -806,8 +820,23 @@ public class ChatService {
    */
   @Transactional
   public ChatMessageResponse sendMessageAsUser(
-      UUID senderUserId, UUID roomId, String rawBody, UUID channelId, UUID replyToMessageId) {
+      UUID senderUserId,
+      UUID roomId,
+      String rawBody,
+      UUID channelId,
+      UUID replyToMessageId,
+      UUID clientMessageId) {
     requireNotMuted(requireActiveMember(roomId, senderUserId));
+    if (clientMessageId != null) {
+      // Idempotent retry: the first attempt may have been stored even though the client never
+      // got the response (timeout / dropped connection). Return it instead of duplicating.
+      Optional<ChatMessage> existing =
+          messageRepository.findFirstBySenderUserIdAndClientMessageId(
+              senderUserId, clientMessageId);
+      if (existing.isPresent() && roomId.equals(existing.get().getRoomId())) {
+        return toMessageResponse(existing.get(), senderUserId);
+      }
+    }
     ChatRoom room = requireRoom(roomId);
     UUID resolvedChannelId = channelService.resolveTextChannel(roomId, channelId).getId();
 
@@ -826,6 +855,7 @@ public class ChatService {
                 .body(body)
                 .messageType(ChatMessageType.TEXT)
                 .replyToMessageId(resolvedReplyTo)
+                .clientMessageId(clientMessageId)
                 .build());
 
     room.setUpdatedAt(Instant.now());
@@ -835,9 +865,38 @@ public class ChatService {
     readReceiptService.createReceiptsForMessage(message);
     // Sending catches you up (WhatsApp): advance read cursor through this message.
     readReceiptService.markRead(roomId, senderUserId, message.getId());
-    publishMessageToRoom(roomId, message);
-    notifyRoomListBump(roomId);
+    // Fan-out happens after the DB commit so the sender's HTTP response is not held up by
+    // realtime/Redis publishing, and recipients never see a message that later rolls back.
+    runAfterCommit(
+        () -> {
+          publishMessageToRoom(roomId, message);
+          notifyRoomListBump(roomId);
+        });
     return response;
+  }
+
+  private void runAfterCommit(Runnable task) {
+    Runnable safe =
+        () -> {
+          try {
+            task.run();
+          } catch (RuntimeException e) {
+            log.warn("Post-commit chat fan-out failed", e);
+          }
+        };
+    // Fan-out runs on the dedicated chat executor, never on the HTTP request thread.
+    Runnable dispatched = () -> chatFanoutExecutor.execute(safe);
+    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+      TransactionSynchronizationManager.registerSynchronization(
+          new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+              dispatched.run();
+            }
+          });
+    } else {
+      dispatched.run();
+    }
   }
 
 
@@ -1291,6 +1350,7 @@ public class ChatService {
             deletedNoticeUntil(message, ownMessage, revealDeletedBody, readAtByMessage))
         .replyTo(buildReplyPreview(message))
         .reactions(reactions)
+        .clientMessageId(ownMessage ? message.getClientMessageId() : null)
         .build();
   }
 

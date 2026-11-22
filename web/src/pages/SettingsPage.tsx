@@ -238,7 +238,7 @@ export function SettingsPage() {
       setSharePresenceMsg(
         enabled
           ? 'Partners can see when you are Online or Last seen.'
-          : 'Online / Last seen hidden from chat partners.',
+          : 'Online / Last seen hidden from notebook partners.',
       );
     } catch {
       setSharePresenceMsg('Could not update share presence setting');
@@ -384,7 +384,7 @@ export function SettingsPage() {
       !(await confirm({
         title: 'Delete account',
         message:
-          'Permanently delete this parent account? Devices, chat history, and settings cannot be recovered.',
+          'Permanently delete this parent account? Devices, notes history, and settings cannot be recovered.',
         confirmLabel: 'Delete account',
         danger: true,
       }))
@@ -434,12 +434,12 @@ export function SettingsPage() {
             <dd>{profile?.emailVerified ? 'Yes' : 'No'}</dd>
           </div>
           <div>
-            <dt>Chat nickname</dt>
+            <dt>Notes nickname</dt>
             <dd>{chatNickname}</dd>
           </div>
         </dl>
         <p className="muted tiny">
-          Assigned from your email — unique and stable. Shown in chat instead of your @handle.
+          Assigned from your email — unique and stable. Shown in notes instead of your @handle.
         </p>
       </div>
 
@@ -568,7 +568,7 @@ export function SettingsPage() {
       </div>
 
       <div className="card">
-        <h2>Chat read receipts</h2>
+        <h2>Notes read receipts</h2>
         <p className="muted">
           When on, others see when you read their messages and you see when they read yours —
           like WhatsApp. Turn off and neither side gets green read ticks.
@@ -588,7 +588,7 @@ export function SettingsPage() {
       <div className="card">
         <h2>Share presence</h2>
         <p className="muted">
-          When on, your partner in a 2-person chat can see Online or Last seen. Turn off to hide
+          When on, your partner in a 2-person notebook can see Online or Last seen. Turn off to hide
           that from them.
         </p>
         <div className="btn-row">

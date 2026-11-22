@@ -40,6 +40,9 @@ type Props = {
   chatDecrypted?: boolean;
   onDecryptChat?: () => void;
   onLockDecrypt?: () => void;
+  /** Unsent outgoing message: try again / drop it. */
+  onRetry?: () => void;
+  onDiscard?: () => void;
   children: ReactNode;
 };
 
@@ -67,6 +70,8 @@ export function MessageBubble({
   chatDecrypted = false,
   onDecryptChat,
   onLockDecrypt,
+  onRetry,
+  onDiscard,
   children,
 }: Props) {
   const isOwn = Boolean(message.ownMessage);
@@ -106,14 +111,14 @@ export function MessageBubble({
     if (chatDecrypted && onLockDecrypt) {
       actions.push({
         id: 'lock-decrypt',
-        label: 'Lock chat',
+        label: 'Lock notes',
         icon: '🔒',
         onSelect: onLockDecrypt,
       });
     } else if (!chatDecrypted && onDecryptChat) {
       actions.push({
         id: 'decrypt-chat',
-        label: 'Decrypt chat',
+        label: 'Decrypt notes',
         icon: '🔓',
         onSelect: onDecryptChat,
       });
@@ -234,7 +239,33 @@ export function MessageBubble({
                 <time className="chat-message-bubble-time" dateTime={message.createdAt}>
                   {time}
                 </time>
-                {isOwn ? <ReadReceipt status={message.receiptStatus} compact /> : null}
+                {isOwn && message.sendState ? (
+                  <span
+                    className={`chat-send-state chat-send-state--${message.sendState}`}
+                    role="status">
+                    {message.sendState === 'failed' ? (
+                      <>
+                        Not sent
+                        {onRetry ? (
+                          <button type="button" className="chat-send-state-btn" onClick={onRetry}>
+                            Retry
+                          </button>
+                        ) : null}
+                        {onDiscard ? (
+                          <button type="button" className="chat-send-state-btn" onClick={onDiscard}>
+                            Discard
+                          </button>
+                        ) : null}
+                      </>
+                    ) : message.sendState === 'waiting' ? (
+                      'Waiting…'
+                    ) : (
+                      'Sending…'
+                    )}
+                  </span>
+                ) : isOwn ? (
+                  <ReadReceipt status={message.receiptStatus} compact />
+                ) : null}
               </div>
               {onToggleReaction ? (
                 <MessageReactionPicker

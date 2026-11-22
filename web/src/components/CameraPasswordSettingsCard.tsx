@@ -4,7 +4,7 @@ import {validateCameraPasswordForm} from '../lib/cameraPassword';
 
 /**
  * Camera unlock password — set/changed only here (current + new + confirm).
- * Kept separate from the chat decrypt code so opening a camera never exposes it.
+ * Kept separate from the notes decrypt code so opening a camera never exposes it.
  */
 export function CameraPasswordSettingsCard() {
   const [configured, setConfigured] = useState(false);
@@ -65,8 +65,8 @@ export function CameraPasswordSettingsCard() {
       <h2>Camera password</h2>
       <p className="muted">
         {configured
-          ? 'Required to open camera live view. Enter the current password to change it. Separate from the chat decrypt code.'
-          : 'Create a password before opening camera live view. First time: new password and confirm. Separate from the chat decrypt code.'}
+          ? 'Required to open camera live view. Enter the current password to change it. Separate from the notes decrypt code.'
+          : 'Create a password before opening camera live view. First time: new password and confirm. Separate from the notes decrypt code.'}
       </p>
       <form className="form-row" onSubmit={e => void onSave(e)}>
         {configured ? (

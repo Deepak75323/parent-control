@@ -107,17 +107,17 @@ export function ParentChatInfoPanel({
         .filter(Boolean)
         .join(' ')}
       style={!isMobile && !isResizable ? {width} : undefined}
-      aria-label={inCall ? 'Call details' : showMembersRoster ? 'Members' : 'Parent chat help'}
+      aria-label={inCall ? 'Call details' : showMembersRoster ? 'Members' : 'Parent notes help'}
       aria-hidden={!open}>
       <div className="chat-info-panel-inner">
         <div className="chat-info-panel-head">
           <span className="chat-info-panel-title">
-            {inCall ? 'Participants' : showMembersRoster ? `Members (${memberCount})` : 'Parent chat'}
+            {inCall ? 'Participants' : showMembersRoster ? `Members (${memberCount})` : 'Parent notes'}
           </span>
           <button
             type="button"
             className="chat-info-panel-close"
-            aria-label={showMembersRoster ? 'Close members panel' : 'Close parent chat panel'}
+            aria-label={showMembersRoster ? 'Close members panel' : 'Close parent notes panel'}
             onClick={onClose}>
             ×
           </button>
@@ -227,7 +227,7 @@ export function ParentChatInfoPanel({
                   <span className="chat-members-share-meta">
                     {membersPanelShared
                       ? 'Other parents see this Members panel'
-                      : 'Other parents see the older Parent chat help'}
+                      : 'Other parents see the older Parent notes help'}
                   </span>
                 </div>
                 <button
@@ -298,7 +298,7 @@ export function ParentChatInfoPanel({
               <li>Create a room on the left</li>
               <li>Invite a parent</li>
               <li>They accept the invite</li>
-              <li>Chat in real time</li>
+              <li>Notes in real time</li>
             </ol>
             <p className="muted tiny">Room owners can delete a room for everyone.</p>
           </div>

@@ -18,4 +18,10 @@ public class SendChatMessageRequest {
 
   /** Optional message in the same room being quoted. */
   private UUID replyToMessageId;
+
+  /**
+   * Client-generated id making the send idempotent: re-sending the same id (retry after a
+   * timeout) returns the already-stored message instead of creating a duplicate.
+   */
+  private UUID clientMessageId;
 }

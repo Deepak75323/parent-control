@@ -433,12 +433,25 @@ export const chatApi = {
         ...(includeDeleted ? {includeDeleted: true} : {}),
       },
     }),
-  sendMessage: (roomId: string, body: string, replyToMessageId?: string, channelId?: string) =>
-    api.post<ApiResponse<ChatMessageItem>>(ApiPaths.chatRoomMessages(roomId), {
-      body,
-      ...(replyToMessageId ? {replyToMessageId} : {}),
-      ...(channelId ? {channelId} : {}),
-    }),
+  sendMessage: (
+    roomId: string,
+    body: string,
+    replyToMessageId?: string,
+    channelId?: string,
+    clientMessageId?: string,
+  ) =>
+    api.post<ApiResponse<ChatMessageItem>>(
+      ApiPaths.chatRoomMessages(roomId),
+      {
+        body,
+        ...(replyToMessageId ? {replyToMessageId} : {}),
+        ...(channelId ? {channelId} : {}),
+        // Lets the server de-duplicate a retry whose first attempt actually succeeded.
+        ...(clientMessageId ? {clientMessageId} : {}),
+      },
+      // Fail fast (the outbox retries) instead of freezing for the default 30s.
+      {timeout: 15000},
+    ),
   deleteMessage: (roomId: string, messageId: string, scope: ChatMessageDeleteScope = 'FOR_ME') =>
     api.delete<ApiResponse<void>>(ApiPaths.chatMessage(roomId, messageId), {params: {scope}}),
   purgeDeletedFromReview: (roomId: string, messageId: string) =>

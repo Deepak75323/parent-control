@@ -114,7 +114,7 @@ export async function encodeOutgoingChatBody(
   _saltBase64?: string | null,
 ): Promise<string> {
   if (outgoingBodyLeaksDecryptCode(plaintext)) {
-    throw new Error('Decrypt code must not be sent in chat');
+    throw new Error('Decrypt code must not be sent in notes');
   }
   // Always seal as 5 random letters + word + 5 random letters so locked bubbles
   // show padded words (not AES base64 soup). Unlock strips the padding.

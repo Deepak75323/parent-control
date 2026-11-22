@@ -942,7 +942,7 @@ export function ChatCallOverlay({
             className="chat-call-minimize-header-btn"
             disabled={busy}
             onClick={() => setMinimized(true)}
-            title="Shrink call so you can browse chat while staying connected">
+            title="Shrink call so you can browse notes while staying connected">
             <IconMinimize />
             Minimize
           </button>

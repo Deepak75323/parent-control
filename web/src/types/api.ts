@@ -311,4 +311,8 @@ export interface ChatMessageItem {
   deletedVisibleUntil?: string | null;
   replyTo?: ChatMessageReplyPreview | null;
   reactions?: ChatMessageReactionSummary[];
+  /** Echo of the sender's idempotency key (own messages only). */
+  clientMessageId?: string | null;
+  /** Client-only: set on not-yet-confirmed outgoing messages rendered from the outbox. */
+  sendState?: 'sending' | 'waiting' | 'failed';
 }

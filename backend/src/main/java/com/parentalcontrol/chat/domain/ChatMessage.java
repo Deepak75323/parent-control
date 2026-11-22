@@ -68,4 +68,8 @@ public class ChatMessage extends BaseEntity {
 
   @Column(name = "reply_to_message_id")
   private UUID replyToMessageId;
+
+  /** Client-generated idempotency key; unique per sender when present. */
+  @Column(name = "client_message_id")
+  private UUID clientMessageId;
 }

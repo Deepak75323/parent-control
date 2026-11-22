@@ -10959,3 +10959,8 @@ body.stream-pip-dragging * {
   font-size: 0.9rem;
 }
 
+
+/* Outgoing message queue state (optimistic / retry) */
+.chat-send-state{display:inline-flex;align-items:center;gap:.5rem;font-size:.72rem;opacity:.75;font-style:italic}
+.chat-send-state--failed{opacity:1;color:#b3261e;font-style:normal;font-weight:600}
+.chat-send-state-btn{background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;text-decoration:underline;cursor:pointer}

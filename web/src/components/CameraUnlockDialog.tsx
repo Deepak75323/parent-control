@@ -30,7 +30,7 @@ type Step = 'loading' | 'fingerprint' | 'password';
  * Gate for CAMERA live view:
  * - If a fingerprint is registered: biometric first, then camera password (both required).
  * - If not: camera password only.
- * The camera password is a separate credential from the chat decrypt code and is
+ * The camera password is a separate credential from the notes decrypt code and is
  * set/changed only in Settings (current + new + confirm).
  */
 export function CameraUnlockDialog({
@@ -175,7 +175,7 @@ export function CameraUnlockDialog({
       : 'Unlock camera';
 
   const message = needsSetup
-    ? 'Camera unlock uses its own password, not the chat decrypt code. Create one in Settings → Camera password, then come back.'
+    ? 'Camera unlock uses its own password, not the notes decrypt code. Create one in Settings → Camera password, then come back.'
     : step === 'fingerprint'
       ? busy
         ? 'Confirm with fingerprint on your device…'

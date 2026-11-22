@@ -91,7 +91,7 @@ export function ChatVoiceSelfBar({displayName, seed, onOpenSettings}: Props) {
           <button
             type="button"
             className="chat-voice-self-btn"
-            aria-label="Chat settings"
+            aria-label="Notes settings"
             title="Settings"
             onClick={onOpenSettings}>
             <IconSettings />

@@ -122,6 +122,9 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, UUID> 
   boolean existsActiveInRoom(
       @Param("messageId") UUID messageId, @Param("roomId") UUID roomId);
 
+  java.util.Optional<ChatMessage> findFirstBySenderUserIdAndClientMessageId(
+      UUID senderUserId, UUID clientMessageId);
+
   @Query(value = "SELECT * FROM chat_messages WHERE id = :id", nativeQuery = true)
   java.util.Optional<ChatMessage> findIncludingDeletedById(@Param("id") UUID id);
 

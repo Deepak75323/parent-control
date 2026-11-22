@@ -103,11 +103,11 @@ export function ChatDecryptPinDialog({
       ? 'Create decrypt code'
       : mode === 'reset'
         ? 'Reset decrypt code'
-        : 'Decrypt chat';
+        : 'Decrypt notes';
 
   const message =
     mode === 'create'
-      ? 'Choose a 6-digit decrypt code. Save it privately — not in .env and not in this chat. It cannot be recovered later.'
+      ? 'Choose a 6-digit decrypt code. Save it privately — not in .env and not in these notes. It cannot be recovered later.'
       : mode === 'reset'
         ? 'Choose a new 6-digit code. This permanently deletes every message in this room for everyone.'
         : 'Enter your 6-digit decrypt code. Decrypt stays on only while this room is open.';

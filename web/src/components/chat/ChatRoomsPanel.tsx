@@ -404,7 +404,7 @@ export function ChatRoomsPanel({
             <p className="chat-channel-empty">
               {directRooms.length === 0
                 ? friendsEnabled
-                  ? 'Direct chats open after a friend accepts your request.'
+                  ? 'Direct notes open after a friend accepts your request.'
                   : 'No direct messages yet.'
                 : 'No direct messages match your search.'}
             </p>

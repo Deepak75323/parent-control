@@ -86,6 +86,7 @@ import {DateSeparator} from '../components/chat/DateSeparator';
 import {UnreadSeparator} from '../components/chat/UnreadSeparator';
 import {EmptyChatState} from '../components/chat/EmptyChatState';
 import {MessageBubble} from '../components/chat/MessageBubble';
+import {useChatOutbox} from '../hooks/useChatOutbox';
 import {LearningChallengeCard} from '../components/chat/LearningChallengeCard';
 import {ComposerReplyBar} from '../components/chat/ChatMessageReplyQuote';
 import {EditMessageComposer, MessageComposer} from '../components/chat/MessageComposer';
@@ -140,6 +141,26 @@ export function ChatPage() {
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [replyingTo, setReplyingTo] = useState<ChatMessageItem | null>(null);
+  // Outgoing text messages: queued instantly, retried automatically, never lock the composer.
+  const outbox = useChatOutbox<ChatMessageItem | undefined>({
+    send: async item => {
+      const {data} = await chatApi.sendMessage(
+        item.roomId,
+        item.body,
+        item.replyToMessageId,
+        item.channelId,
+        item.clientId,
+      );
+      return data.data;
+    },
+    onDelivered: (_item, delivered) => {
+      if (delivered) {
+        setApiMessages(prev =>
+          prev.some(message => message.id === delivered.id) ? prev : [...prev, delivered],
+        );
+      }
+    },
+  });
   const [roomMembers, setRoomMembers] = useState<ChatMemberItem[]>([]);
   const [membersDialogOpen, setMembersDialogOpen] = useState(false);
   const [activeCall, setActiveCall] = useState<ChatCallItem | null>(null);
@@ -490,7 +511,7 @@ export function ChatPage() {
       setConnectParentOpen(false);
       await alert({
         title: 'Friend request sent',
-        message: `Your friend request was sent to ${identifier}. They’ll see it at the top of Chat.`,
+        message: `Your friend request was sent to ${identifier}. They’ll see it at the top of Notes.`,
         confirmLabel: 'OK',
       });
       await loadFriendRequests();
@@ -834,7 +855,7 @@ export function ChatPage() {
       setCryptoSalt(salt);
       setChatDecrypted(true);
       setDecryptPinOpen(false);
-      setNotice('Decrypt code reset. This room\'s chat history was deleted.');
+      setNotice('Decrypt code reset. This room\'s notes history was deleted.');
     } catch (err) {
       setDecryptPinError(apiErrorMessage(err, 'Could not reset decrypt code'));
     } finally {
@@ -903,13 +924,13 @@ export function ChatPage() {
     if (!plaintext || !outgoingBodyLeaksDecryptCode(plaintext)) {
       return false;
     }
-    setNotice('Do not send the decrypt code in chat. Keep it offline only.');
+    setNotice('Do not send the decrypt code in notes. Keep it offline only.');
     return true;
   }
 
   function requireDecryptToSend(): boolean {
     // Always allow send — bodies are sealed as random-looking text (AES if key known).
-    // View plaintext still requires ⋮ → Decrypt chat.
+    // View plaintext still requires ⋮ → Decrypt notes.
     return true;
   }
 
@@ -925,6 +946,40 @@ export function ChatPage() {
     () => groupMessagesByDate(visibleMessages),
     [visibleMessages],
   );
+
+  // Unconfirmed outgoing messages for the open room/channel, shown after the confirmed ones.
+  const pendingMessages = useMemo<ChatMessageItem[]>(() => {
+    if (!selectedRoomId || outbox.items.length === 0) {
+      return [];
+    }
+    const confirmed = new Set<string>();
+    for (const message of messages) {
+      if (message.clientMessageId) {
+        confirmed.add(message.clientMessageId);
+      }
+    }
+    return outbox.items
+      .filter(
+        item =>
+          item.roomId === selectedRoomId &&
+          !confirmed.has(item.clientId) &&
+          (!selectedChannelId || !item.channelId || item.channelId === selectedChannelId),
+      )
+      .map(item => ({
+        id: `pending:${item.clientId}`,
+        clientMessageId: item.clientId,
+        sendState: item.status,
+        roomId: item.roomId,
+        channelId: item.channelId ?? null,
+        senderUserId: ownSenderUserId ?? myUserId ?? '',
+        senderLabel: ownDisplayName,
+        messageType: 'TEXT' as const,
+        body: item.body,
+        ownMessage: true,
+        createdAt: item.createdAt,
+      }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outbox.items, messages, selectedRoomId, selectedChannelId, ownSenderUserId, myUserId]);
 
   const footerLearningChallenge = useMemo(() => {
     if (!selectedRoomId || visibleMessages.length === 0) {
@@ -1126,7 +1181,7 @@ export function ChatPage() {
         return prev.filter(message => allowed.has(message.roomId));
       });
     } catch {
-      setError('Failed to load chat rooms');
+      setError('Failed to load notebooks');
     }
   }, [chatDmsEnabled, pruneLiveChatMessages, roomFromQuery, unmarkChatRoomRemoved, syncPersonalChatClearedAt]);
 
@@ -1385,7 +1440,7 @@ export function ChatPage() {
       const roomId = data.data?.dmRoomId;
       if (!roomId) {
         await alert({
-          title: 'Could not open chat',
+          title: 'Could not open notes',
           message: 'No direct message is available for this friend yet.',
           confirmLabel: 'OK',
         });
@@ -1402,7 +1457,7 @@ export function ChatPage() {
       const room = list.find(entry => entry.id === roomId);
       if (!room) {
         await alert({
-          title: 'Could not open chat',
+          title: 'Could not open notes',
           message: 'The direct message room could not be loaded. Try refreshing.',
           confirmLabel: 'OK',
         });
@@ -1742,6 +1797,12 @@ export function ChatPage() {
   }, [visibleMessages.length, atBottom, searchQuery, selectedRoomId]);
 
   useEffect(() => {
+    if (pendingMessages.length > 0 && atBottom) {
+      messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
+    }
+  }, [pendingMessages.length, atBottom]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || unreadAfterCursor(visibleMessages, lastReadMessageIdRef.current).length === 0) {
         return;
@@ -1907,9 +1968,9 @@ export function ChatPage() {
     }
     if (
       !(await confirm({
-        title: 'Clear chat',
-        message: `Clear messages in "${room.name}" on this device only? Other members will still see the chat.`,
-        confirmLabel: 'Clear chat',
+        title: 'Clear notes',
+        message: `Clear messages in "${room.name}" on this device only? Other members will still see the notes.`,
+        confirmLabel: 'Clear notes',
         danger: true,
       }))
     ) {
@@ -1927,9 +1988,9 @@ export function ChatPage() {
       if (selectedRoomId === roomId) {
         await loadMessages(roomId);
       }
-      setNotice('Chat cleared on this device.');
+      setNotice('Notes cleared on this device.');
     } catch {
-      setError('Could not clear chat');
+      setError('Could not clear notes');
       if (selectedRoomId === roomId) {
         void loadMessages(roomId);
       }
@@ -1966,7 +2027,7 @@ export function ChatPage() {
       if (selectedRoomId === roomId) {
         await loadMessages(roomId);
       }
-      setNotice('Chat history cleared.');
+      setNotice('Notes history cleared.');
     } catch (err) {
       const apiMessage =
         axios.isAxiosError(err) &&
@@ -1977,7 +2038,7 @@ export function ChatPage() {
         typeof (err.response.data as {message?: string}).message === 'string'
           ? (err.response.data as {message: string}).message
           : null;
-      setError(apiMessage ?? 'Could not clear chat history');
+      setError(apiMessage ?? 'Could not clear notes history');
       if (selectedRoomId === roomId) {
         void loadMessages(roomId);
       }
@@ -2122,10 +2183,40 @@ export function ChatPage() {
       return;
     }
 
-    setBusy(true);
     setError(null);
     const replyId = replyingTo?.id;
     const filesToSend = [...pendingFiles];
+
+    if (filesToSend.length === 0) {
+      // Text only: hand it to the outbox and return immediately — the composer stays usable and
+      // the message is retried automatically if the connection/server is slow.
+      const sealedBody = await sealOutgoingBody(body);
+      if (sealedBody.length > CHAT_MESSAGE_BODY_MAX) {
+        setError(chatMessageTooLongAfterSealingError(body));
+        return;
+      }
+      setDraft('');
+      stopTypingSignal();
+      setReplyingTo(null);
+      outbox.enqueue({
+        roomId: selectedRoomId,
+        channelId: selectedChannelId ?? undefined,
+        replyToMessageId: replyId,
+        body: sealedBody,
+      });
+      // Sending advances the read cursor (WhatsApp) — atBottom effect will markRead.
+      suppressMarkReadRef.current = false;
+      setUnreadDivider(null);
+      lastReadMarkedRef.current = null;
+      setAtBottom(true);
+      window.requestAnimationFrame(() => {
+        composerTextareaRef.current?.focus();
+        messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
+      });
+      return;
+    }
+
+    setBusy(true);
     // Clear composer immediately so focus stays usable for the next message.
     setDraft('');
     stopTypingSignal();
@@ -2446,7 +2537,7 @@ export function ChatPage() {
         .then(found => {
           if (!found) {
             pendingScrollMessageIdRef.current = null;
-            setNotice('Original message is no longer available in this chat.');
+            setNotice('Original message is no longer available in these notes.');
             return;
           }
           if (pendingScrollMessageIdRef.current !== messageId) {
@@ -2597,6 +2688,8 @@ export function ChatPage() {
   function renderMessage(message: ChatMessageItem) {
     const shown = displayMessage(message);
     const displayName = resolveChatDisplayNickname(message.senderNickname, message.senderLabel);
+    const pending = Boolean(message.sendState);
+    const pendingClientId = message.clientMessageId ?? undefined;
     return (
       <MessageBubble
         key={message.id}
@@ -2611,22 +2704,26 @@ export function ChatPage() {
         )}
         busy={busy}
         isEditing={editingMessageId === message.id}
-        canEdit={canEditMessage(message) && !message.deleted}
-        canDelete={canDeleteMessage(message) && !message.deleted}
-        canDeleteForEveryone={canDeleteForEveryone(message) && !message.deleted}
-        canPurgeDeleted={canPurgeDeletedMessage(message)}
-        swipeToReplyEnabled={workspace.isMobile && !message.deleted}
+        canEdit={!pending && canEditMessage(message) && !message.deleted}
+        canDelete={!pending && canDeleteMessage(message) && !message.deleted}
+        canDeleteForEveryone={!pending && canDeleteForEveryone(message) && !message.deleted}
+        canPurgeDeleted={!pending && canPurgeDeletedMessage(message)}
+        swipeToReplyEnabled={!pending && workspace.isMobile && !message.deleted}
+        onRetry={pending && pendingClientId ? () => outbox.retry(pendingClientId) : undefined}
+        onDiscard={pending && pendingClientId ? () => outbox.discard(pendingClientId) : undefined}
         onEdit={() => startEditMessage(message)}
         onDeleteForMe={() => void handleDeleteMessage(message, 'FOR_ME')}
         onDeleteForEveryone={() => void handleDeleteMessage(message, 'FOR_EVERYONE')}
         onPurgeDeleted={() => void handlePurgeDeletedMessage(message)}
         onCopy={() => handleCopyMessage(message)}
-        onReply={message.deleted ? undefined : () => startReplyMessage(message)}
+        onReply={message.deleted || pending ? undefined : () => startReplyMessage(message)}
         onQuoteClick={scrollToMessage}
         onToggleReaction={
-          message.deleted ? undefined : emoji => handleToggleReaction(message, emoji)
+          message.deleted || pending ? undefined : emoji => handleToggleReaction(message, emoji)
         }
-        onMarkUnread={message.deleted ? undefined : () => void handleMarkUnread(message)}
+        onMarkUnread={
+          message.deleted || pending ? undefined : () => void handleMarkUnread(message)
+        }
         canDecryptRoom={canDecryptSelected}
         chatDecrypted={chatDecrypted}
         onDecryptChat={() => {
@@ -2680,7 +2777,7 @@ export function ChatPage() {
               chatDecrypted
                 ? {
                     id: 'lock-decrypt',
-                    label: 'Lock chat',
+                    label: 'Lock notes',
                     disabled: busy,
                     onSelect: () => {
                       setChatDecrypted(false);
@@ -2689,7 +2786,7 @@ export function ChatPage() {
                   }
                 : {
                     id: 'decrypt-chat',
-                    label: 'Decrypt chat',
+                    label: 'Decrypt notes',
                     disabled: busy,
                     onSelect: () => {
                       void openDecryptDialog();
@@ -2716,7 +2813,7 @@ export function ChatPage() {
           : []),
         {
           id: 'clear-chat',
-          label: 'Clear chat',
+          label: 'Clear notes',
           disabled: busy,
           onSelect: () => void handleClearChat(selectedRoom.id),
         },
@@ -3069,8 +3166,8 @@ export function ChatPage() {
                   <button
                     type="button"
                     className="chat-info-reopen-btn"
-                    aria-label="Show parent chat help"
-                    title="Parent chat help"
+                    aria-label="Show parent notes help"
+                    title="Parent notes help"
                     onClick={workspace.openInfoPanel}>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                       <circle cx="12" cy="12" r="9" />
@@ -3130,7 +3227,7 @@ export function ChatPage() {
                       : () => {
                           void openChatPip(selectedRoom.id).then(opened => {
                             if (!opened) {
-                              setError('Use Chrome on this computer to float the chat.');
+                              setError('Use Chrome on this computer to float the notes.');
                             }
                           });
                         }
@@ -3249,7 +3346,7 @@ export function ChatPage() {
                   }}>
                   {chatDecrypted ? (
                     <div className="chat-decrypt-banner" role="status">
-                      Chat decrypted — closes when you leave this room
+                      Notes decrypted — closes when you leave this room
                     </div>
                   ) : null}
                   {messages.length === 0 ? (
@@ -3290,6 +3387,7 @@ export function ChatPage() {
                       </Fragment>
                     ))
                   )}
+                  {pendingMessages.map(message => renderMessage(message))}
                   {footerLearningChallenge ? (
                     <LearningChallengeCard
                       key={footerLearningChallenge.id}

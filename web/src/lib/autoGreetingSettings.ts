@@ -17,7 +17,7 @@ export function validateAutoGreetingForm(input: AutoGreetingFormInput): string |
     return null;
   }
   if (!input.roomId.trim()) {
-    return 'Select a chat room before enabling auto greetings';
+    return 'Select a notebook before enabling auto greetings';
   }
   if (!input.morningMessage.trim()) {
     return 'Enter a morning message';
