@@ -35,6 +35,25 @@ export function peerAudioOnlyIdentityKey(stream: MediaStream | null): string {
     .join('|');
 }
 
+/**
+ * True when the remote is not sending usable camera pixels.
+ * Covers cam toggle (enabled=false), track ended, and browser/OS block
+ * (WebRTC sets track.muted while enabled stays true — that used to leave a
+ * black <video> with no "Camera is off" UI).
+ */
+export function isRemoteCameraOff(stream: MediaStream | null): boolean {
+  if (!stream) {
+    return false;
+  }
+  const videos = stream.getVideoTracks();
+  if (videos.length === 0) {
+    return true;
+  }
+  return videos.every(
+    t => !t.enabled || t.readyState === 'ended' || Boolean(t.muted),
+  );
+}
+
 /** Show avatar overlay only when there is nothing useful to display yet. */
 export function shouldShowPeerVideoPlaceholder(args: {
   hasStream: boolean;
@@ -48,6 +67,11 @@ export function shouldShowPeerVideoPlaceholder(args: {
     return true;
   }
   return !args.hasFrame;
+}
+
+/** Copy for the peer tile when video is unavailable. */
+export function peerCameraOffLabel(cameraOff: boolean): string {
+  return cameraOff ? 'Camera is off' : 'Waiting for video…';
 }
 
 /**

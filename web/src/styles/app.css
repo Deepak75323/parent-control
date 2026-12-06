@@ -1417,12 +1417,40 @@ h2 {
 }
 
 .chat-call-tile video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
+
   /* contain: show the full camera frame. cover cropped/zoomed faces on the large stage. */
   object-fit: contain;
   background: #111214;
 }
+
+.chat-call-camera-off {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+  text-align: center;
+}
+
+.chat-call-camera-off-text {
+  margin: 0;
+  color: #dbdee1;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.chat-call-tile--camera-off {
+  background: linear-gradient(165deg, #2f3136 0%, #1e1f22 100%);
+}
+
 
 .chat-call-avatar {
   position: relative;
@@ -1437,6 +1465,7 @@ h2 {
   font-size: 28px;
   font-weight: 700;
   letter-spacing: 0.02em;
+  flex-shrink: 0;
 }
 
 .chat-call-tile-label {
