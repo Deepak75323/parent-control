@@ -54,6 +54,32 @@ export function isRemoteCameraOff(stream: MediaStream | null): boolean {
   );
 }
 
+/**
+ * Many browsers keep delivering near-black frames when the peer disables the
+ * camera (track stays live / unmuted). Average luminance below this = blank.
+ */
+export const PEER_VIDEO_BLANK_LUMA_THRESHOLD = 12;
+
+/** True when sampled RGB bytes are almost entirely black. */
+export function isMostlyBlackImageData(
+  data: ArrayLike<number>,
+  threshold = PEER_VIDEO_BLANK_LUMA_THRESHOLD,
+): boolean {
+  if (data.length < 4) {
+    return false;
+  }
+  let sum = 0;
+  let pixels = 0;
+  for (let i = 0; i + 2 < data.length; i += 4) {
+    sum += data[i]! + data[i + 1]! + data[i + 2]!;
+    pixels += 1;
+  }
+  if (pixels === 0) {
+    return false;
+  }
+  return sum / (pixels * 3) < threshold;
+}
+
 /** Show avatar overlay only when there is nothing useful to display yet. */
 export function shouldShowPeerVideoPlaceholder(args: {
   hasStream: boolean;
@@ -67,6 +93,20 @@ export function shouldShowPeerVideoPlaceholder(args: {
     return true;
   }
   return !args.hasFrame;
+}
+
+/**
+ * Combine track state + blank-frame samples. Blank frames cover the common
+ * "peer cam off still paints a black <video>" case.
+ */
+export function shouldTreatPeerVideoAsOff(args: {
+  stream: MediaStream | null;
+  blankFrame: boolean;
+}): boolean {
+  if (isRemoteCameraOff(args.stream)) {
+    return true;
+  }
+  return args.blankFrame;
 }
 
 /** Copy for the peer tile when video is unavailable. */

@@ -1,12 +1,14 @@
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import {
   assignSrcObject,
+  isMostlyBlackImageData,
   isRemoteCameraOff,
   peerAudioOnlyIdentityKey,
   peerCameraOffLabel,
   peerVideoOnlyIdentityKey,
   peerVideoTrackIdentityKey,
   shouldShowPeerVideoPlaceholder,
+  shouldTreatPeerVideoAsOff,
   syncAudioOnlyStream,
   syncVideoOnlyStream,
 } from './chatCallPeerVideo';
@@ -130,6 +132,30 @@ describe('shouldShowPeerVideoPlaceholder', () => {
 describe('peerCameraOffLabel', () => {
   it('uses Camera is off when unavailable', () => {
     expect(peerCameraOffLabel(true)).toBe('Camera is off');
+  });
+});
+
+describe('isMostlyBlackImageData', () => {
+  it('detects near-black frames from a disabled camera', () => {
+    const data = new Uint8ClampedArray(4 * 4 * 4); // all zeros
+    expect(isMostlyBlackImageData(data)).toBe(true);
+  });
+
+  it('rejects a bright frame', () => {
+    const data = new Uint8ClampedArray([200, 180, 160, 255, 210, 190, 170, 255]);
+    expect(isMostlyBlackImageData(data)).toBe(false);
+  });
+});
+
+describe('shouldTreatPeerVideoAsOff', () => {
+  it('is true for live tracks that only paint black frames', () => {
+    const stream = fakeStream([fakeTrack('v1', 'video', true, false)]);
+    expect(shouldTreatPeerVideoAsOff({stream, blankFrame: true})).toBe(true);
+  });
+
+  it('is false when the track is live and frames are not blank', () => {
+    const stream = fakeStream([fakeTrack('v1', 'video', true, false)]);
+    expect(shouldTreatPeerVideoAsOff({stream, blankFrame: false})).toBe(false);
   });
 });
 

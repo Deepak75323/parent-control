@@ -29,11 +29,12 @@ import {
 } from '../../lib/chatCallMedia';
 import {
   assignSrcObject,
-  isRemoteCameraOff,
+  isMostlyBlackImageData,
   peerAudioOnlyIdentityKey,
   peerCameraOffLabel,
   peerVideoOnlyIdentityKey,
   shouldShowPeerVideoPlaceholder,
+  shouldTreatPeerVideoAsOff,
   syncAudioOnlyStream,
   syncVideoOnlyStream,
 } from '../../lib/chatCallPeerVideo';
@@ -1559,9 +1560,11 @@ function PeerVideo({
   const audioRef = useRef<HTMLAudioElement>(null);
   const videoOnlyRef = useRef<MediaStream | null>(null);
   const audioOnlyRef = useRef<MediaStream | null>(null);
+  const blankSampleCanvasRef = useRef<HTMLCanvasElement | null>(null);
   // Track mute/unmute does not change React props — bump this so the tile re-renders.
   const [mediaEpoch, setMediaEpoch] = useState(0);
   const [hasFrame, setHasFrame] = useState(false);
+  const [blankFrame, setBlankFrame] = useState(false);
   const [stalled, setStalled] = useState(false);
   // Video identity only — audio mute/deafen must never rebind <video>.
   const videoIdentityKey = peerVideoOnlyIdentityKey(stream);
@@ -1575,6 +1578,7 @@ function PeerVideo({
 
   useEffect(() => {
     setHasFrame(false);
+    setBlankFrame(false);
     setStalled(false);
   }, [videoIdentityKey]);
 
@@ -1585,6 +1589,7 @@ function PeerVideo({
 
     if (!stream || !videoOnly || videoOnly.getVideoTracks().length === 0) {
       assignSrcObject(video, null);
+      setBlankFrame(true);
       return;
     }
 
@@ -1602,18 +1607,63 @@ function PeerVideo({
       bump();
     };
     const onMute = () => {
-      // Blocked / cam-off often arrives as muted with enabled still true —
-      // drop hasFrame so the tile can show "Camera is off" instead of black.
       setHasFrame(false);
+      setBlankFrame(true);
       bump();
     };
     const onEnded = () => {
       setHasFrame(false);
+      setBlankFrame(true);
       bump();
     };
+    let blankStreak = 0;
+    let lastOff = shouldTreatPeerVideoAsOff({stream, blankFrame: false});
+    const sampleBlankFrame = () => {
+      if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) {
+        return;
+      }
+      try {
+        if (!blankSampleCanvasRef.current) {
+          blankSampleCanvasRef.current = document.createElement('canvas');
+        }
+        const canvas = blankSampleCanvasRef.current;
+        const size = 16;
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d', {willReadFrequently: true});
+        if (!ctx) {
+          return;
+        }
+        ctx.drawImage(video, 0, 0, size, size);
+        const blank = isMostlyBlackImageData(ctx.getImageData(0, 0, size, size).data);
+        if (blank) {
+          blankStreak += 1;
+          // Require a couple samples so a dark room does not flicker the tile.
+          if (blankStreak >= 2) {
+            setBlankFrame(true);
+            setHasFrame(false);
+          }
+        } else {
+          blankStreak = 0;
+          setBlankFrame(false);
+          setHasFrame(true);
+        }
+      } catch {
+        /* tainted canvas / play race — ignore */
+      }
+    };
     const checkFrame = () => {
-      if (video && video.videoWidth > 0 && !isRemoteCameraOff(stream)) {
-        setHasFrame(true);
+      // Sender cam toggle may not fire mute — poll track flags + blank pixels.
+      const off = shouldTreatPeerVideoAsOff({
+        stream,
+        blankFrame: blankStreak >= 2,
+      });
+      if (off !== lastOff) {
+        lastOff = off;
+        bump();
+      }
+      if (video && video.videoWidth > 0) {
+        sampleBlankFrame();
       }
     };
     // Only video tracks — audio mute events must not drive video UI.
@@ -1624,7 +1674,7 @@ function PeerVideo({
     });
     video?.addEventListener('loadeddata', checkFrame);
     video?.addEventListener('resize', checkFrame);
-    const framePoll = window.setInterval(checkFrame, 400);
+    const framePoll = window.setInterval(checkFrame, 500);
     const stallTimer = window.setTimeout(() => setStalled(true), 20_000);
     return () => {
       window.clearInterval(framePoll);
@@ -1658,12 +1708,9 @@ function PeerVideo({
     }
   }, [stream, audioIdentityKey, audioMuted]);
 
-  // mediaEpoch forces re-evaluation after video mute/unmute/ended.
+  // mediaEpoch forces re-evaluation after video mute/unmute/ended / blank samples.
   void mediaEpoch;
-  const videoTracks = stream?.getVideoTracks() ?? [];
-  const cameraOff = isRemoteCameraOff(stream);
-  const hasLiveVideo =
-    !cameraOff && videoTracks.some(t => t.readyState === 'live' && t.enabled && !t.muted);
+  const cameraOff = shouldTreatPeerVideoAsOff({stream, blankFrame});
   const connectionFailed =
     connectionState === 'failed' || connectionState === 'disconnected';
   const waitingHint = !stream
@@ -1682,13 +1729,13 @@ function PeerVideo({
     cameraOff,
     hasFrame,
   });
-  const showVideo = Boolean(stream) && hasLiveVideo && hasFrame && !cameraOff;
+  const showVideo = Boolean(stream) && hasFrame && !cameraOff;
 
   return (
     <div
-      className={`chat-call-tile ${showVideo ? '' : 'chat-call-tile--waiting'}${
+      className={`chat-call-tile chat-call-tile--peer ${showVideo ? '' : 'chat-call-tile--waiting'}${
         compact ? ' chat-call-tile--compact' : ''
-      }${cameraOff ? ' chat-call-tile--camera-off' : ''}`}>
+      }${cameraOff || showPlaceholder ? ' chat-call-tile--camera-off' : ''}`}>
       {/* Keep media elements mounted — conditional mount remounts and blinks. */}
       <video
         ref={videoRef}
@@ -1698,12 +1745,12 @@ function PeerVideo({
         className={showVideo ? undefined : 'chat-call-video--hidden'}
       />
       <audio ref={audioRef} autoPlay />
-      {showPlaceholder ? (
+      {showPlaceholder || !showVideo ? (
         <div className="chat-call-camera-off" role="status">
           <div className="chat-call-avatar" aria-hidden>
             {initials || '?'}
           </div>
-          <p className="chat-call-camera-off-text">{waitingHint}</p>
+          <p className="chat-call-camera-off-text">{waitingHint ?? peerCameraOffLabel(true)}</p>
         </div>
       ) : null}
       <span className="chat-call-tile-label">
