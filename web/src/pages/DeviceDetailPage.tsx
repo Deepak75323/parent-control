@@ -41,6 +41,8 @@ export function DeviceDetailPage() {
   const [usage, setUsage] = useState<UsageStatsItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [syncingIcons, setSyncingIcons] = useState(false);
+  const [timeNotifBusy, setTimeNotifBusy] = useState(false);
+  const [timeNotifNotice, setTimeNotifNotice] = useState<string | null>(null);
   const live = useRealtimeStore(s => s.deviceStatuses[deviceId]);
   const liveNotifs = useRealtimeStore(s => s.liveNotifications);
   const liveLoc = useRealtimeStore(s => s.liveLocations[deviceId]);
@@ -169,6 +171,22 @@ export function DeviceDetailPage() {
     [apps],
   );
 
+  const sendShowTimeNotification = async () => {
+    if (!deviceId || timeNotifBusy) {
+      return;
+    }
+    setTimeNotifBusy(true);
+    setTimeNotifNotice(null);
+    try {
+      await deviceApi.sendCommand(deviceId, 'SHOW_TIME_NOTIFICATION');
+      setTimeNotifNotice('Time notification sent to the child phone.');
+    } catch {
+      setTimeNotifNotice('Could not send time notification. Check that the child is online.');
+    } finally {
+      setTimeNotifBusy(false);
+    }
+  };
+
   const online = merged ? isDevicePresentOnline(merged.status, merged.lastSeenAt) : false;
   const revoked = (merged?.status ?? '').toUpperCase() === 'REVOKED';
   const foregroundLabel = merged?.foregroundApp
@@ -222,11 +240,21 @@ export function DeviceDetailPage() {
                   Geofences
                 </Link>
                 {!revoked ? (
+                  <button
+                    type="button"
+                    className="btn ghost"
+                    disabled={timeNotifBusy}
+                    onClick={() => void sendShowTimeNotification()}>
+                    {timeNotifBusy ? 'Sending…' : 'Show time on child'}
+                  </button>
+                ) : null}
+                {!revoked ? (
                   <Link className="btn ghost" to="/settings">
                     Remove pairing in Settings
                   </Link>
                 ) : null}
               </div>
+              {timeNotifNotice ? <p className="muted tiny">{timeNotifNotice}</p> : null}
             </div>
           </div>
 

@@ -151,16 +151,21 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   );
 
   const sendCommand = async (
-    cmd: 'REVOKE_MONITORING',
+    cmd: 'REVOKE_MONITORING' | 'SHOW_TIME_NOTIFICATION',
     label: string,
     password?: string,
+    payload?: Record<string, unknown>,
   ): Promise<boolean> => {
     setCommandLoading(true);
     try {
-      await deviceApi.sendCommand(deviceId, cmd, undefined, undefined, password);
-      track(TelemetryEvents.DEVICE_REVOKE);
+      await deviceApi.sendCommand(deviceId, cmd, payload, undefined, password);
+      if (cmd === 'REVOKE_MONITORING') {
+        track(TelemetryEvents.DEVICE_REVOKE);
+      }
       appAlert('Sent', `${label} command sent`);
-      await loadDevice();
+      if (cmd === 'REVOKE_MONITORING') {
+        await loadDevice();
+      }
       return true;
     } catch (err) {
       appAlert(
@@ -171,6 +176,10 @@ export function DeviceDetailScreen({navigation, route}: Props) {
     } finally {
       setCommandLoading(false);
     }
+  };
+
+  const sendShowTimeNotification = () => {
+    void sendCommand('SHOW_TIME_NOTIFICATION', 'Show time on child');
   };
 
   const generateSetupPairingCode = async () => {
@@ -507,6 +516,22 @@ export function DeviceDetailScreen({navigation, route}: Props) {
             </View>
 
             <View style={sc.section}>
+              <Text style={sc.sectionTitle}>Quick actions</Text>
+              <Pressable
+                style={[sc.quickActionBtn, commandLoading && {opacity: 0.7}]}
+                onPress={sendShowTimeNotification}
+                disabled={commandLoading || revoked}>
+                <Text style={sc.quickActionIcon}>🕐</Text>
+                <View style={sc.quickActionTextCol}>
+                  <Text style={sc.quickActionLabel}>Show time on child</Text>
+                  <Text style={sc.quickActionSub}>
+                    Posts a notification on the child phone with its local clock time
+                  </Text>
+                </View>
+              </Pressable>
+            </View>
+
+            <View style={sc.section}>
               <SectionTitle title="Device Details" />
               <SurfaceCard>
                 {[
@@ -840,6 +865,21 @@ const sc = StyleSheet.create({
   liveTileLabelMuted: {color: Colors.textTertiary},
   liveTileLabelOnDark: {...Typography.cardTitle, fontSize: 15, color: '#fff'},
   liveTileSubOnDark: {...Typography.smallLabel, color: 'rgba(255,255,255,0.8)', marginTop: 2},
+  quickActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xl,
+    padding: Spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.outline,
+    ...Elevation.card,
+  },
+  quickActionIcon: {fontSize: 28},
+  quickActionTextCol: {flex: 1},
+  quickActionLabel: {...Typography.cardTitle, fontSize: 16},
+  quickActionSub: {...Typography.smallLabel, color: Colors.textSecondary, marginTop: 2, lineHeight: 18},
   liveViewHint: {
     ...Typography.smallLabel,
     color: Colors.textSecondary,
