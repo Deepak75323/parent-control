@@ -17,8 +17,12 @@ export type ChatCallSessionState = {
   micOn: boolean;
   deafened: boolean;
   camOn: boolean;
+  /** True while this browser is sending a screen-share video track. */
+  sharingScreen: boolean;
   /** Bumped to ask ChatCallOverlay to leave the call. */
   leaveNonce: number;
+  /** Bumped to ask ChatCallOverlay to toggle screen share. */
+  screenShareToggleNonce: number;
   join: (input: {
     call: ChatCallItem;
     roomId: string;
@@ -37,10 +41,12 @@ export type ChatCallSessionState = {
   setMicOn: (micOn: boolean) => void;
   setDeafened: (deafened: boolean) => void;
   setCamOn: (camOn: boolean) => void;
+  setSharingScreen: (sharingScreen: boolean) => void;
   toggleMic: () => void;
   toggleDeafen: () => void;
   toggleCam: () => void;
   requestLeave: () => void;
+  requestToggleScreenShare: () => void;
   leaveLocal: () => void;
   clear: () => void;
 };
@@ -59,7 +65,9 @@ const empty = {
   micOn: true,
   deafened: false,
   camOn: true,
+  sharingScreen: false,
   leaveNonce: 0,
+  screenShareToggleNonce: 0,
 };
 
 export const useChatCallSessionStore = create<ChatCallSessionState>((set, get) => ({
@@ -79,7 +87,9 @@ export const useChatCallSessionStore = create<ChatCallSessionState>((set, get) =
       micOn: true,
       deafened: false,
       camOn: !(input.audioOnly ?? false),
+      sharingScreen: false,
       leaveNonce: 0,
+      screenShareToggleNonce: 0,
     }),
   patchCall: call => set({call}),
   setMembers: members => set({members}),
@@ -89,6 +99,7 @@ export const useChatCallSessionStore = create<ChatCallSessionState>((set, get) =
   setMicOn: micOn => set({micOn}),
   setDeafened: deafened => set({deafened}),
   setCamOn: camOn => set({camOn}),
+  setSharingScreen: sharingScreen => set({sharingScreen}),
   toggleMic: () => {
     const {deafened, micOn} = get();
     if (deafened) {
@@ -109,6 +120,8 @@ export const useChatCallSessionStore = create<ChatCallSessionState>((set, get) =
   },
   toggleCam: () => set(s => ({camOn: !s.camOn})),
   requestLeave: () => set(s => ({leaveNonce: s.leaveNonce + 1})),
+  requestToggleScreenShare: () =>
+    set(s => ({screenShareToggleNonce: s.screenShareToggleNonce + 1})),
   leaveLocal: () => set({...empty}),
   clear: () => set({...empty}),
 }));

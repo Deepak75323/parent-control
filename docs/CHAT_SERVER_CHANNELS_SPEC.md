@@ -34,7 +34,7 @@ Preserve membership, invites, moderation, decrypt, receipts, and mesh WebRTC.
 ## Non-goals (v1)
 
 - Separate friend graph / DM servers
-- Screen share / SFU
+- SFU (mesh WebRTC remains; Lounge calls support screen share via track replace)
 - Channel-level permissions beyond room membership
 - Renaming “room” table (DB keeps `chat_rooms`)
 
