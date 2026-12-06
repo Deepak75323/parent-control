@@ -32,6 +32,13 @@ export const authApi = {
     api.post<ApiResponse<AuthResponse>>(ApiPaths.AUTH_LOGIN, {email, password}),
   logout: (refreshToken: string) =>
     api.post(ApiPaths.AUTH_LOGOUT, {refreshToken}).catch(() => undefined),
+  forgotPassword: (email: string) =>
+    api.post<ApiResponse<void>>(ApiPaths.AUTH_FORGOT_PASSWORD, {email}),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api.post<ApiResponse<void>>(ApiPaths.AUTH_CHANGE_PASSWORD, {
+      currentPassword,
+      newPassword,
+    }),
   deleteAccount: (password: string) =>
     api.delete<ApiResponse<void>>(ApiPaths.AUTH_ACCOUNT, {data: {password}}),
 };
@@ -48,11 +55,34 @@ export const deviceApi = {
     api.get<
       ApiResponse<{used: boolean; expired: boolean; deviceId?: string; deviceName?: string}>
     >(ApiPaths.pairingCodeStatus(code)),
-  sendCommand: (deviceId: string, commandType: string, payload?: Record<string, unknown>) =>
-    api.post<ApiResponse<{id: string; status: string}>>(ApiPaths.deviceCommands(deviceId), {
+  sendCommand: (
+    deviceId: string,
+    commandType: string,
+    payload?: Record<string, unknown>,
+    options?: {password?: string; parentPin?: string},
+  ) =>
+    api.post<
+      ApiResponse<{
+        id: string;
+        status: string;
+        errorMessage?: string | null;
+        completedAt?: string | null;
+      }>
+    >(ApiPaths.deviceCommands(deviceId), {
       commandType,
       ...(payload ? {payload} : {}),
+      ...(options?.password ? {password: options.password} : {}),
+      ...(options?.parentPin ? {parentPin: options.parentPin} : {}),
     }),
+  getCommand: (deviceId: string, commandId: string) =>
+    api.get<
+      ApiResponse<{
+        id: string;
+        status: string;
+        errorMessage?: string | null;
+        completedAt?: string | null;
+      }>
+    >(ApiPaths.deviceCommand(deviceId, commandId)),
 };
 
 export const monitoringApi = {
@@ -236,6 +266,36 @@ export const sharePresenceApi = {
     api.post<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHARE_PRESENCE, {enabled}),
 };
 
+export const showTimeNotificationApi = {
+  status: () =>
+    api.get<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHOW_TIME_NOTIFICATION_STATUS),
+  setEnabled: (enabled: boolean) =>
+    api.post<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHOW_TIME_NOTIFICATION, {enabled}),
+};
+
+export type PortalStatus = {disabled: boolean};
+export type PortalOperator = {userId: string; familyHandle: string};
+export type PortalControl = {
+  disabled: boolean;
+  canControl: boolean;
+  canShare: boolean;
+  operators: PortalOperator[];
+};
+
+export const portalApi = {
+  status: () => api.get<ApiResponse<PortalStatus>>(ApiPaths.PORTAL_STATUS),
+  control: () => api.get<ApiResponse<PortalControl>>(ApiPaths.PORTAL_CONTROL),
+  setDisabled: (disabled: boolean, password: string) =>
+    api.post<ApiResponse<PortalControl>>(ApiPaths.PORTAL_DISABLED, {disabled, password}),
+  grantOperator: (familyHandle: string, password: string) =>
+    api.post<ApiResponse<PortalControl>>(ApiPaths.PORTAL_OPERATORS_GRANT, {
+      familyHandle,
+      password,
+    }),
+  revokeOperator: (userId: string, password: string) =>
+    api.post<ApiResponse<PortalControl>>(ApiPaths.PORTAL_OPERATORS_REVOKE, {userId, password}),
+};
+
 export type FriendRequestItem = {
   id: string;
   requesterUserId: string;
@@ -396,14 +456,29 @@ export const chatApi = {
         ...(includeDeleted ? {includeDeleted: true} : {}),
       },
     }),
-  sendMessage: (roomId: string, body: string, replyToMessageId?: string, channelId?: string) =>
-    api.post<ApiResponse<ChatMessageItem>>(ApiPaths.chatRoomMessages(roomId), {
-      body,
-      ...(replyToMessageId ? {replyToMessageId} : {}),
-      ...(channelId ? {channelId} : {}),
-    }),
+  sendMessage: (
+    roomId: string,
+    body: string,
+    replyToMessageId?: string,
+    channelId?: string,
+    clientMessageId?: string,
+  ) =>
+    api.post<ApiResponse<ChatMessageItem>>(
+      ApiPaths.chatRoomMessages(roomId),
+      {
+        body,
+        ...(replyToMessageId ? {replyToMessageId} : {}),
+        ...(channelId ? {channelId} : {}),
+        // Lets the server de-duplicate a retry whose first attempt actually succeeded.
+        ...(clientMessageId ? {clientMessageId} : {}),
+      },
+      // Fail fast (the outbox retries) instead of freezing for the default 30s.
+      {timeout: 15000},
+    ),
   deleteMessage: (roomId: string, messageId: string, scope: ChatMessageDeleteScope = 'FOR_ME') =>
     api.delete<ApiResponse<void>>(ApiPaths.chatMessage(roomId, messageId), {params: {scope}}),
+  purgeDeletedFromReview: (roomId: string, messageId: string) =>
+    api.delete<ApiResponse<void>>(ApiPaths.chatMessageDeletedReview(roomId, messageId)),
   editMessage: (roomId: string, messageId: string, body: string) =>
     api.patch<ApiResponse<ChatMessageItem>>(ApiPaths.chatMessage(roomId, messageId), {body}),
   sendMediaMessage: (

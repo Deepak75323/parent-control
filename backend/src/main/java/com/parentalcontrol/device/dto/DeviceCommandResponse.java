@@ -15,4 +15,6 @@ public class DeviceCommandResponse {
   private DeviceCommandType commandType;
   private DeviceCommandStatus status;
   private Instant createdAt;
+  private Instant completedAt;
+  private String errorMessage;
 }

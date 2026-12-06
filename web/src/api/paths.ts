@@ -7,6 +7,8 @@ export const ApiPaths = {
   AUTH_LOGIN: `${V1}/auth/login`,
   AUTH_REFRESH: `${V1}/auth/refresh`,
   AUTH_LOGOUT: `${V1}/auth/logout`,
+  AUTH_FORGOT_PASSWORD: `${V1}/auth/forgot-password`,
+  AUTH_CHANGE_PASSWORD: `${V1}/auth/change-password`,
   AUTH_ACCOUNT: `${V1}/auth/account`,
 
   DEVICES: `${V1}/devices`,
@@ -18,6 +20,8 @@ export const ApiPaths = {
   deviceUsageStats: (deviceId: string) => `${V1}/devices/${deviceId}/usage-stats`,
   deviceGeofences: (deviceId: string) => `${V1}/devices/${deviceId}/geofences`,
   deviceCommands: (deviceId: string) => `${V1}/devices/${deviceId}/commands`,
+  deviceCommand: (deviceId: string, commandId: string) =>
+    `${V1}/devices/${deviceId}/commands/${commandId}`,
   pairingCodeStatus: (code: string) =>
     `${V1}/devices/pairing-code/${encodeURIComponent(code)}/status`,
 
@@ -61,6 +65,14 @@ export const ApiPaths = {
   PARENT_READ_RECEIPTS_STATUS: `${V1}/parent/read-receipts/status`,
   PARENT_SHARE_PRESENCE: `${V1}/parent/share-presence`,
   PARENT_SHARE_PRESENCE_STATUS: `${V1}/parent/share-presence/status`,
+  PARENT_SHOW_TIME_NOTIFICATION: `${V1}/parent/show-time-notification`,
+  PARENT_SHOW_TIME_NOTIFICATION_STATUS: `${V1}/parent/show-time-notification/status`,
+
+  PORTAL_STATUS: `${V1}/portal/status`,
+  PORTAL_CONTROL: `${V1}/portal/control`,
+  PORTAL_DISABLED: `${V1}/portal/disabled`,
+  PORTAL_OPERATORS_GRANT: `${V1}/portal/operators/grant`,
+  PORTAL_OPERATORS_REVOKE: `${V1}/portal/operators/revoke`,
   PARENT_FRIENDS: `${V1}/parent/friends`,
   PARENT_FRIENDS_PENDING: `${V1}/parent/friends/requests/pending`,
   PARENT_FRIENDS_OUTGOING: `${V1}/parent/friends/requests/outgoing`,
@@ -107,6 +119,8 @@ export const ApiPaths = {
   CHAT_DECRYPT_VERIFY: `${V1}/chat/decrypt-verify`,
   chatMessage: (roomId: string, messageId: string) =>
     `${V1}/chat/rooms/${roomId}/messages/${messageId}`,
+  chatMessageDeletedReview: (roomId: string, messageId: string) =>
+    `${V1}/chat/rooms/${roomId}/messages/${messageId}/deleted-review`,
   chatMessageMarkUnread: (roomId: string, messageId: string) =>
     `${V1}/chat/rooms/${roomId}/messages/${messageId}/mark-unread`,
   chatMessageReactions: (roomId: string, messageId: string) =>

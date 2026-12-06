@@ -72,6 +72,13 @@ public class ParentDeviceController {
     return ApiResponse.ok(deviceCommandService.sendCommand(deviceId, request));
   }
 
+  @GetMapping("/{deviceId}/commands/{commandId}")
+  @Operation(summary = "Get status of a previously sent device command")
+  public ApiResponse<DeviceCommandResponse> getCommand(
+      @PathVariable UUID deviceId, @PathVariable UUID commandId) {
+    return ApiResponse.ok(deviceCommandService.getCommand(deviceId, commandId));
+  }
+
   @GetMapping("/{deviceId}/tamper-code")
   @Operation(summary = "Active verification code for device-admin removal attempt")
   public ApiResponse<TamperCodeResponse> getTamperCode(@PathVariable UUID deviceId) {

@@ -1,13 +1,16 @@
 package com.childmonitor
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.childmonitor.constants.NotificationConstants
 import java.text.DateFormat
 import java.util.Date
@@ -34,14 +37,18 @@ object ParentTimeNotificationHelper {
 
     /**
      * @param parentMessage optional note from the parent payload (`message` / `text`)
-     * @return true if the notification was posted (or permission missing was logged as soft fail)
+     * @return outcome — fails with [ParentTimeNotificationPolicy.ERROR_PERMISSION_DENIED]
+     * when the child has not granted notification permission / disabled notifications.
      */
-    fun show(context: Context, parentMessage: String? = null): Boolean {
+    fun show(context: Context, parentMessage: String? = null): ParentTimeNotificationPolicy.Outcome {
         ensureChannel(context)
-        if (!hasNotificationPermission(context)) {
-            Log.w(TAG, "POST_NOTIFICATIONS not granted — cannot show time notification")
-            // Still treat as success for command ack: parent request was delivered; shade blocked by OS.
-            return true
+        val gate = ParentTimeNotificationPolicy.evaluate(
+            hasPostNotificationsPermission = hasPostNotificationsPermission(context),
+            notificationsEnabled = NotificationManagerCompat.from(context).areNotificationsEnabled(),
+        )
+        if (!gate.success) {
+            Log.w(TAG, "cannot show time notification: ${gate.error}")
+            return gate
         }
 
         val time = formatLocalTime()
@@ -62,7 +69,7 @@ object ParentTimeNotificationHelper {
                 NotificationCompat.BigTextStyle()
                     .bigText("$body\n$dateTime"),
             )
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setShowWhen(true)
@@ -74,10 +81,13 @@ object ParentTimeNotificationHelper {
             val nm = context.getSystemService(NotificationManager::class.java)
             nm.notify(NOTIFICATION_ID, builder.build())
             Log.i(TAG, "parent time notification posted time=$time")
-            true
+            ParentTimeNotificationPolicy.Outcome(success = true)
         } catch (e: Exception) {
             Log.w(TAG, "post failed: ${e.message}")
-            false
+            ParentTimeNotificationPolicy.Outcome(
+                success = false,
+                error = ParentTimeNotificationPolicy.ERROR_POST_FAILED,
+            )
         }
     }
 
@@ -87,7 +97,7 @@ object ParentTimeNotificationHelper {
         val channel = NotificationChannel(
             CHANNEL_ID,
             context.getString(R.string.parent_time_channel_name),
-            NotificationManager.IMPORTANCE_DEFAULT,
+            NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = context.getString(R.string.parent_time_channel_desc)
             setShowBadge(true)
@@ -97,8 +107,11 @@ object ParentTimeNotificationHelper {
         nm.createNotificationChannel(channel)
     }
 
-    private fun hasNotificationPermission(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+    private fun hasPostNotificationsPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return true
+        }
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+            PackageManager.PERMISSION_GRANTED
     }
 }

@@ -20,6 +20,7 @@ import {
   childLoginPasswordApi,
   timeExtensionApi,
   TimeExtensionRequestItem,
+  showTimeNotificationApi,
 } from '../services/api';
 import {useRealtimeStore} from '../store/realtimeStore';
 import {ConfirmModal, LoadingCenter} from '../components/AppScreen';
@@ -90,6 +91,7 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   const [device, setDevice] = useState<DeviceSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [commandLoading, setCommandLoading] = useState(false);
+  const [showTimeEnabled, setShowTimeEnabled] = useState(true);
   const [revokeVisible, setRevokeVisible] = useState(false);
   const [revokePassword, setRevokePassword] = useState('');
   const [setupAgainVisible, setSetupAgainVisible] = useState(false);
@@ -140,6 +142,13 @@ export function DeviceDetailScreen({navigation, route}: Props) {
     void loadRequests();
   }, [loadDevice, loadRequests, deviceListVersion]);
 
+  useEffect(() => {
+    void showTimeNotificationApi
+      .status()
+      .then(res => setShowTimeEnabled(res.data.data?.enabled !== false))
+      .catch(() => setShowTimeEnabled(true));
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       void deviceApi.wake(deviceId).catch(() => undefined);
@@ -158,15 +167,36 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   ): Promise<boolean> => {
     setCommandLoading(true);
     try {
-      await deviceApi.sendCommand(deviceId, cmd, payload, undefined, password);
+      const sent = await deviceApi.sendCommand(deviceId, cmd, payload, undefined, password);
       if (cmd === 'REVOKE_MONITORING') {
         track(TelemetryEvents.DEVICE_REVOKE);
-      }
-      appAlert('Sent', `${label} command sent`);
-      if (cmd === 'REVOKE_MONITORING') {
+        appAlert('Sent', `${label} command sent`);
         await loadDevice();
+        return true;
       }
-      return true;
+
+      const commandId = sent.data.data?.id;
+      if (!commandId) {
+        appAlert('Sent', `${label} queued`);
+        return true;
+      }
+      const {waitForDeviceCommand, showTimeCommandUserMessage} = await import(
+        '../utils/waitForDeviceCommand'
+      );
+      const result = await waitForDeviceCommand(async id => {
+        const res = await deviceApi.getCommand(deviceId, id);
+        return {
+          id: res.data.data?.id ?? id,
+          status: res.data.data?.status ?? 'PENDING',
+          errorMessage: res.data.data?.errorMessage,
+        };
+      }, commandId);
+      const status = (result.status ?? '').toUpperCase();
+      appAlert(
+        status === 'COMPLETED' ? 'Done' : status === 'FAILED' ? 'Not shown' : 'Pending',
+        showTimeCommandUserMessage(result),
+      );
+      return status === 'COMPLETED';
     } catch (err) {
       appAlert(
         'Error',
@@ -515,21 +545,23 @@ export function DeviceDetailScreen({navigation, route}: Props) {
               </View>
             </View>
 
-            <View style={sc.section}>
-              <Text style={sc.sectionTitle}>Quick actions</Text>
-              <Pressable
-                style={[sc.quickActionBtn, commandLoading && {opacity: 0.7}]}
-                onPress={sendShowTimeNotification}
-                disabled={commandLoading || revoked}>
-                <Text style={sc.quickActionIcon}>🕐</Text>
-                <View style={sc.quickActionTextCol}>
-                  <Text style={sc.quickActionLabel}>Show time on child</Text>
-                  <Text style={sc.quickActionSub}>
-                    Posts a notification on the child phone with its local clock time
-                  </Text>
-                </View>
-              </Pressable>
-            </View>
+            {showTimeEnabled ? (
+              <View style={sc.section}>
+                <Text style={sc.sectionTitle}>Quick actions</Text>
+                <Pressable
+                  style={[sc.quickActionBtn, commandLoading && {opacity: 0.7}]}
+                  onPress={sendShowTimeNotification}
+                  disabled={commandLoading || revoked}>
+                  <Text style={sc.quickActionIcon}>🕐</Text>
+                  <View style={sc.quickActionTextCol}>
+                    <Text style={sc.quickActionLabel}>Show time on child</Text>
+                    <Text style={sc.quickActionSub}>
+                      Posts a notification on the child phone with its local clock time
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
+            ) : null}
 
             <View style={sc.section}>
               <SectionTitle title="Device Details" />

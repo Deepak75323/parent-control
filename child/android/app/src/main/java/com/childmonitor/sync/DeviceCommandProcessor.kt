@@ -344,10 +344,15 @@ object DeviceCommandProcessor {
                 "SHOW_TIME_NOTIFICATION" -> {
                     val note = payload?.optString("message")?.trim().orEmpty()
                         .ifEmpty { payload?.optString("text")?.trim().orEmpty() }
-                    com.childmonitor.ParentTimeNotificationHelper.show(
+                    val outcome = com.childmonitor.ParentTimeNotificationHelper.show(
                         context,
                         note.ifEmpty { null },
                     )
+                    if (!outcome.success) {
+                        error = outcome.error
+                            ?: com.childmonitor.ParentTimeNotificationPolicy.ERROR_PERMISSION_DENIED
+                    }
+                    outcome.success
                 }
                 else -> {
                     error = "Unknown command: $type"

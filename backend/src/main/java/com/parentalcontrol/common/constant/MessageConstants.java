@@ -114,6 +114,12 @@ public final class MessageConstants {
 
   public static final String INCORRECT_PASSWORD = "Incorrect password";
 
+  public static final String NEW_PASSWORD_MUST_BE_DIFFERENT =
+      "New password must be different from the current password";
+
+  public static final String PASSWORD_UPDATED_SIGN_IN_AGAIN =
+      "Password updated. Sign in again with your new password.";
+
   public static final String INVALID_STRIPE_WEBHOOK_SIGNATURE = "Invalid Stripe webhook signature";
 
   public static final String INVALID_STRIPE_SIGNATURE_FORMAT = "Invalid Stripe-Signature format";
@@ -266,6 +272,12 @@ public final class MessageConstants {
   public static final String SCREEN_SHARING_DISABLED_BY_POLICY =
       "Screen sharing disabled by policy";
 
+  public static final String SHOW_TIME_NOTIFICATION_DISABLED_IN_SETTINGS =
+      "Show time on child is disabled in Settings. Enable it to send time notifications.";
+
+  public static final String SHOW_TIME_NOTIFICATION_PERMISSION_DENIED_ON_CHILD =
+      "Notification permission is not given on the child device.";
+
   public static final String SERVICE_TEMPORARILY_UNAVAILABLE = "Service temporarily unavailable";
 
   public static final String SESSION_DOES_NOT_BELONG_TO_SIGNALING_ROOM =
@@ -325,19 +337,19 @@ public final class MessageConstants {
       IF_THIS_DEVICE_IS_PAIRED_A_RECOVERY_CODE_HAS_BEEN_SENT_TO_THE_PARENT_APP =
           "If this device is paired, a recovery code has been sent to the parent app. Open Alerts to view it.";
 
-  public static final String CHAT_ROOM_NOT_FOUND = "Chat room not found";
+  public static final String CHAT_ROOM_NOT_FOUND = "Notebook not found";
 
-  public static final String CHAT_INVITE_NOT_FOUND = "Chat invite not found";
+  public static final String CHAT_INVITE_NOT_FOUND = "Notebook invite not found";
 
-  public static final String CHAT_NOT_A_MEMBER = "You are not a member of this chat room";
+  public static final String CHAT_NOT_A_MEMBER = "You are not a member of this notebook";
 
   public static final String CHAT_ONLY_OWNER_CAN_DELETE = "Only the room owner can delete this room";
 
   public static final String CHAT_ONLY_OWNER_CAN_CLEAR =
-      "Only the room owner or an admin can clear chat history";
+      "Only the room owner or an admin can clear notes history";
 
   public static final String CHAT_ONLY_OWNER_CAN_DECRYPT =
-      "You do not have permission to decrypt this chat";
+      "You do not have permission to decrypt these notes";
 
   public static final String CHAT_ONLY_OWNER_CAN_TRANSFER =
       "Only the room owner can transfer ownership";
@@ -362,7 +374,7 @@ public final class MessageConstants {
   public static final String CHAT_TRANSFER_MUST_BE_MEMBER =
       "New owner must be an active member of this room";
 
-  public static final String CHAT_CHANNEL_NOT_FOUND = "Chat channel not found";
+  public static final String CHAT_CHANNEL_NOT_FOUND = "Notebook channel not found";
 
   public static final String CHAT_CHANNEL_NAME_REQUIRED = "Channel name is required";
 
@@ -400,7 +412,7 @@ public final class MessageConstants {
       "Signal target must be an active call participant";
 
   public static final String CHAT_DECRYPT_NOT_CONFIGURED =
-      "Chat decrypt is not configured on this server";
+      "Notes decrypt is not configured on this server";
 
   public static final String CHAT_DECRYPT_PIN_INVALID = "Invalid decrypt PIN";
 
@@ -479,7 +491,7 @@ public final class MessageConstants {
 
 
   public static final String AUTO_GREETING_ROOM_REQUIRED =
-      "Select a chat room before enabling auto greetings";
+      "Select a notebook before enabling auto greetings";
 
   public static final String AUTO_GREETING_INVALID_TIMEZONE = "Invalid timezone";
 
