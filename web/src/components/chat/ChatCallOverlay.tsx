@@ -3,6 +3,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import {chatApi, monitoringApi} from '../../api/services';
@@ -48,6 +49,116 @@ type Props = {
   /** When minimized off /chat, hide the connected bar — only floating PiP. */
   pipOnly?: boolean;
 };
+
+const PIP_DEFAULT_WIDTH = 280;
+const PIP_DEFAULT_BODY_HEIGHT = 140;
+const PIP_MIN_WIDTH = 200;
+const PIP_MAX_WIDTH = 720;
+const PIP_MIN_BODY_HEIGHT = 96;
+const PIP_MAX_BODY_HEIGHT = 480;
+/** Header + gaps + padding + toolbar outside the video body. */
+const PIP_CHROME_HEIGHT = 100;
+
+type PipResizeEdge = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
+
+type PipResizeState = {
+  startX: number;
+  startY: number;
+  originRight: number;
+  originBottom: number;
+  originWidth: number;
+  originBodyHeight: number;
+  edge: PipResizeEdge;
+};
+
+const PIP_EDGE_HANDLES: Array<{edge: PipResizeEdge; className: string; label: string}> = [
+  {edge: 'n', className: 'chat-call-pip-resize-n', label: 'Resize height from top'},
+  {edge: 's', className: 'chat-call-pip-resize-s', label: 'Resize height from bottom'},
+  {edge: 'w', className: 'chat-call-pip-resize-w', label: 'Resize width from left'},
+  {edge: 'e', className: 'chat-call-pip-resize-e', label: 'Resize width from right'},
+];
+
+const PIP_CORNER_HANDLES: Array<{edge: PipResizeEdge; className: string; label: string}> = [
+  {edge: 'nw', className: 'chat-call-pip-resize-nw', label: 'Resize from top left'},
+  {edge: 'ne', className: 'chat-call-pip-resize-ne', label: 'Resize from top right'},
+  {edge: 'sw', className: 'chat-call-pip-resize-sw', label: 'Resize from bottom left'},
+  {edge: 'se', className: 'chat-call-pip-resize-se', label: 'Resize from bottom right'},
+];
+
+function clampPip(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function applyChatPipResize(
+  edge: PipResizeEdge,
+  dx: number,
+  dy: number,
+  origin: PipResizeState,
+): {width: number; bodyHeight: number; right: number; bottom: number} {
+  const maxWidth = Math.min(PIP_MAX_WIDTH, Math.max(PIP_MIN_WIDTH, window.innerWidth - 16));
+  const maxBody = Math.min(
+    PIP_MAX_BODY_HEIGHT,
+    Math.max(PIP_MIN_BODY_HEIGHT, window.innerHeight - PIP_CHROME_HEIGHT - 16),
+  );
+
+  let width = origin.originWidth;
+  let bodyHeight = origin.originBodyHeight;
+  let right = origin.originRight;
+  let bottom = origin.originBottom;
+
+  if (edge.includes('e')) {
+    width = clampPip(origin.originWidth + dx, PIP_MIN_WIDTH, maxWidth);
+    right = origin.originRight - (width - origin.originWidth);
+  } else if (edge.includes('w')) {
+    width = clampPip(origin.originWidth - dx, PIP_MIN_WIDTH, maxWidth);
+  }
+
+  if (edge.includes('s')) {
+    bodyHeight = clampPip(origin.originBodyHeight + dy, PIP_MIN_BODY_HEIGHT, maxBody);
+    bottom = origin.originBottom - (bodyHeight - origin.originBodyHeight);
+  } else if (edge.includes('n')) {
+    bodyHeight = clampPip(origin.originBodyHeight - dy, PIP_MIN_BODY_HEIGHT, maxBody);
+  }
+
+  right = Math.max(8, right);
+  bottom = Math.max(8, bottom);
+  width = Math.min(width, Math.max(PIP_MIN_WIDTH, window.innerWidth - right - 8));
+  bodyHeight = Math.min(
+    bodyHeight,
+    Math.max(PIP_MIN_BODY_HEIGHT, window.innerHeight - bottom - PIP_CHROME_HEIGHT - 8),
+  );
+
+  return {width, bodyHeight, right, bottom};
+}
+
+function ChatCallPipResizeHandles({
+  onResizeStart,
+}: {
+  onResizeStart: (edge: PipResizeEdge) => (event: ReactPointerEvent) => void;
+}) {
+  return (
+    <>
+      {PIP_EDGE_HANDLES.map(handle => (
+        <div
+          key={handle.className}
+          className={`chat-call-pip-resize ${handle.className}`}
+          role="separator"
+          aria-label={handle.label}
+          onPointerDown={onResizeStart(handle.edge)}
+        />
+      ))}
+      {PIP_CORNER_HANDLES.map(handle => (
+        <div
+          key={handle.className}
+          className={`chat-call-pip-resize chat-call-pip-resize-corner ${handle.className}`}
+          role="separator"
+          aria-label={handle.label}
+          onPointerDown={onResizeStart(handle.edge)}
+        />
+      ))}
+    </>
+  );
+}
 
 type PeerTile = {
   userId: string;
@@ -109,7 +220,13 @@ export function ChatCallOverlay({
   const setMinimized = (next: boolean) => onMinimizedChange?.(next);
   const pipRef = useRef<HTMLDivElement>(null);
   const [pipPos, setPipPos] = useState({right: 24, bottom: 24});
+  const [pipSize, setPipSize] = useState({
+    width: PIP_DEFAULT_WIDTH,
+    bodyHeight: PIP_DEFAULT_BODY_HEIGHT,
+  });
+  const [pipResizing, setPipResizing] = useState(false);
   const dragRef = useRef<{ox: number; oy: number; right: number; bottom: number} | null>(null);
+  const resizeRef = useRef<PipResizeState | null>(null);
   const chatCallEvent = useRealtimeStore(s => s.chatCallEvent);
   const chatCallEpoch = useRealtimeStore(s => s.chatCallEpoch);
   const callId = call.id;
@@ -611,6 +728,39 @@ export function ChatCallOverlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leaveNonce]);
 
+  useEffect(() => {
+    if (!pipResizing) {
+      return;
+    }
+    const onMove = (event: PointerEvent) => {
+      const state = resizeRef.current;
+      if (!state) {
+        return;
+      }
+      event.preventDefault();
+      const next = applyChatPipResize(
+        state.edge,
+        event.clientX - state.startX,
+        event.clientY - state.startY,
+        state,
+      );
+      setPipSize({width: next.width, bodyHeight: next.bodyHeight});
+      setPipPos({right: next.right, bottom: next.bottom});
+    };
+    const onEnd = () => {
+      resizeRef.current = null;
+      setPipResizing(false);
+    };
+    window.addEventListener('pointermove', onMove, {passive: false});
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onEnd);
+      window.removeEventListener('pointercancel', onEnd);
+    };
+  }, [pipResizing]);
+
   function toggleMic() {
     storeToggleMic();
   }
@@ -783,10 +933,14 @@ export function ChatCallOverlay({
 
         <div
           ref={pipRef}
-          className="chat-call-pip"
-          style={{right: pipPos.right, bottom: pipPos.bottom}}
+          className={`chat-call-pip${pipResizing ? ' resizing' : ''}`}
+          style={{
+            right: pipPos.right,
+            bottom: pipPos.bottom,
+            width: Math.min(pipSize.width, window.innerWidth - 16),
+          }}
           onPointerDown={event => {
-            if ((event.target as HTMLElement).closest('button')) {
+            if ((event.target as HTMLElement).closest('button, .chat-call-pip-resize')) {
               return;
             }
             const el = pipRef.current;
@@ -803,7 +957,7 @@ export function ChatCallOverlay({
           }}
           onPointerMove={event => {
             const drag = dragRef.current;
-            if (!drag) {
+            if (!drag || resizeRef.current) {
               return;
             }
             const dx = event.clientX - drag.ox;
@@ -832,7 +986,7 @@ export function ChatCallOverlay({
               Expand
             </button>
           </div>
-          <div className="chat-call-pip-body">
+          <div className="chat-call-pip-body" style={{height: pipSize.bodyHeight}}>
             {primaryPeer ? (
               <PeerVideo
                 label={primaryPeer.label}
@@ -889,6 +1043,26 @@ export function ChatCallOverlay({
               <IconLeave />
             </CallIconButton>
           </div>
+          <ChatCallPipResizeHandles
+            onResizeStart={edge => event => {
+              if (event.button !== 0) {
+                return;
+              }
+              event.stopPropagation();
+              event.preventDefault();
+              (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+              resizeRef.current = {
+                startX: event.clientX,
+                startY: event.clientY,
+                originRight: pipPos.right,
+                originBottom: pipPos.bottom,
+                originWidth: pipSize.width,
+                originBodyHeight: pipSize.bodyHeight,
+                edge,
+              };
+              setPipResizing(true);
+            }}
+          />
         </div>
       </>
     );
