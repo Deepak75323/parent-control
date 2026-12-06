@@ -18,6 +18,13 @@ import {
 import {subscribeChatCallSignals} from '../../lib/chatCallSignals';
 import {resolveChatDisplayNickname} from '../../lib/chatDisplayNickname';
 import {
+  applyVideoBitrateCap,
+  CALL_CAMERA_MAX_BITRATE,
+  CALL_SCREEN_MAX_BITRATE,
+  createIceCandidateBatcher,
+  localMediaConstraints,
+} from '../../lib/chatCallMedia';
+import {
   isScreenShareSupported,
   replaceOutgoingVideoTrack,
   swapLocalVideoTrack,
@@ -208,6 +215,7 @@ export function ChatCallOverlay({
   const leftRef = useRef(false);
   const myId = normalizeCallUserId(myUserId);
   const peersRef = useRef<Map<string, PeerEntry>>(new Map());
+  const iceServersPromiseRef = useRef<Promise<RTCIceServer[]> | null>(null);
   /** Always latest participants — mount effect must not close over a stale join list. */
   const callParticipantsRef = useRef(call.participants);
   callParticipantsRef.current = call.participants;
@@ -317,22 +325,27 @@ export function ChatCallOverlay({
     setPeerTiles(prev => prev.filter(p => p.userId !== id));
   }
 
-  async function loadIceServers(): Promise<RTCIceServer[]> {
-    // Subject-scoped TURN (no streaming sessionId) — chat calls are not ScreenSessions.
-    try {
-      const {data} = await monitoringApi.webrtcConfig();
-      const servers = (data.data?.iceServers ?? []).map(s => ({
-        urls: s.urls,
-        username: s.username,
-        credential: s.credential,
-      }));
-      if (servers.length > 0) {
-        return servers;
-      }
-    } catch {
-      /* fall through to public STUN */
+  function loadIceServers(): Promise<RTCIceServer[]> {
+    // One ICE config fetch per call — reuse across all mesh peers.
+    if (!iceServersPromiseRef.current) {
+      iceServersPromiseRef.current = (async () => {
+        try {
+          const {data} = await monitoringApi.webrtcConfig();
+          const servers = (data.data?.iceServers ?? []).map(s => ({
+            urls: s.urls,
+            username: s.username,
+            credential: s.credential,
+          }));
+          if (servers.length > 0) {
+            return servers;
+          }
+        } catch {
+          /* fall through to public STUN */
+        }
+        return [{urls: 'stun:stun.l.google.com:19302'}];
+      })();
     }
-    return [{urls: 'stun:stun.l.google.com:19302'}];
+    return iceServersPromiseRef.current;
   }
 
   async function sendSignal(
@@ -391,10 +404,11 @@ export function ChatCallOverlay({
 
     attachLocalTracks(pc);
 
+    const iceBatcher = createIceCandidateBatcher(candidate => {
+      void sendSignal(id, 'ICE', candidate);
+    });
     pc.onicecandidate = event => {
-      if (event.candidate) {
-        void sendSignal(id, 'ICE', event.candidate.toJSON());
-      }
+      iceBatcher.push(event.candidate ? event.candidate.toJSON() : null);
     };
     pc.onconnectionstatechange = () => {
       upsertPeerTile(id, label, entry.remoteStream, pc.connectionState);
@@ -451,11 +465,21 @@ export function ChatCallOverlay({
       return;
     }
     const senders = pc.getSenders();
+    let touchedVideo = false;
     for (const track of local.getTracks()) {
       const already = senders.some(sender => sender.track?.id === track.id);
       if (!already) {
         pc.addTrack(track, local);
+        if (track.kind === 'video') {
+          touchedVideo = true;
+        }
       }
+    }
+    if (touchedVideo || local.getVideoTracks().length > 0) {
+      const cap = useChatCallSessionStore.getState().sharingScreen
+        ? CALL_SCREEN_MAX_BITRATE
+        : CALL_CAMERA_MAX_BITRATE;
+      void applyVideoBitrateCap(pc, cap);
     }
   }
 
@@ -511,6 +535,7 @@ export function ChatCallOverlay({
       pc.close();
     }
     peersRef.current.clear();
+    iceServersPromiseRef.current = null;
     setPeerTiles([]);
     screenStreamRef.current?.getTracks().forEach(t => t.stop());
     screenStreamRef.current = null;
@@ -549,15 +574,14 @@ export function ChatCallOverlay({
           );
           return;
         }
-        const stream = await navigator.mediaDevices.getUserMedia({audio: true, video: true});
+        const stream = await navigator.mediaDevices.getUserMedia(
+          localMediaConstraints(Boolean(audioOnly)),
+        );
         if (cancelled) {
           stream.getTracks().forEach(t => t.stop());
           return;
         }
         if (audioOnly) {
-          stream.getVideoTracks().forEach(track => {
-            track.enabled = false;
-          });
           setCamOn(false);
         }
         localStreamRef.current = stream;
@@ -581,9 +605,9 @@ export function ChatCallOverlay({
           ...pendingPeerIdsRef.current,
         ];
         pendingPeerIdsRef.current.clear();
-        for (const userId of new Set(pending)) {
-          await ensurePeer(userId, peerLabelFor(userId));
-        }
+        await Promise.all(
+          [...new Set(pending)].map(userId => ensurePeer(userId, peerLabelFor(userId))),
+        );
       } catch (e) {
         onError(e instanceof Error ? e.message : 'Camera/microphone permission denied');
       }
@@ -616,10 +640,11 @@ export function ChatCallOverlay({
         removePeer(id);
       }
     }
-    for (const userId of allowed) {
-      if (!peersRef.current.has(userId) && localStreamRef.current) {
-        void ensurePeer(userId, peerLabelFor(userId));
-      }
+    const toConnect = [...allowed].filter(
+      userId => !peersRef.current.has(userId) && localStreamRef.current,
+    );
+    if (toConnect.length > 0) {
+      void Promise.all(toConnect.map(userId => ensurePeer(userId, peerLabelFor(userId))));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [participantsKey, myId]);
@@ -800,6 +825,9 @@ export function ChatCallOverlay({
         swapLocalVideoTrack(local, cam);
       }
       await replaceOutgoingVideoTrack(peersRef.current.values(), cam, local);
+      for (const peer of peersRef.current.values()) {
+        void applyVideoBitrateCap(peer.pc, CALL_CAMERA_MAX_BITRATE);
+      }
     } else {
       if (local) {
         swapLocalVideoTrack(local, null);
@@ -841,6 +869,9 @@ export function ChatCallOverlay({
         swapLocalVideoTrack(local, screenTrack);
       }
       await replaceOutgoingVideoTrack(peersRef.current.values(), screenTrack, local);
+      for (const peer of peersRef.current.values()) {
+        void applyVideoBitrateCap(peer.pc, CALL_SCREEN_MAX_BITRATE);
+      }
       setSharingScreen(true);
       attachLocalPreview(localVideoRef.current);
       attachLocalPreview(pipLocalVideoRef.current);

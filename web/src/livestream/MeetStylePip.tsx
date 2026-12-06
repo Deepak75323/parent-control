@@ -55,9 +55,11 @@ import {
   insertMention,
   splitMessageText,
 } from '../lib/chatMentions';
+import {splitTextWithLinks} from '../lib/chatMessageLinks';
 import type {ChatMemberItem, ChatMessageItem, ChatMessageReplyPreview, ChatRoomSummary} from '../types/api';
 import {useLiveStreamStore} from './liveStreamStore';
 import {pipMediaView} from './pipMediaView';
+import {useChatOutbox} from '../hooks/useChatOutbox';
 import {useRealtimeStore} from '../realtime/realtimeStore';
 
 type Props = {
@@ -156,6 +158,8 @@ export function MeetStylePip({onClose}: Props) {
   const recording = useLiveStreamStore(s => s.recording);
   const recordingSupported = useLiveStreamStore(s => s.recordingSupported);
   const toggleRecording = useLiveStreamStore(s => s.toggleRecording);
+  const busy = useLiveStreamStore(s => s.busy);
+  const flipCamera = useLiveStreamStore(s => s.flipCamera);
   const stop = useLiveStreamStore(s => s.stop);
   const viewRotate = useLiveStreamStore(s => s.viewRotate);
   const setViewRotate = useLiveStreamStore(s => s.setViewRotate);
@@ -215,6 +219,27 @@ export function MeetStylePip({onClose}: Props) {
   const chatTypingByRoom = useRealtimeStore(s => s.chatTypingByRoom);
   const pruneExpiredChatTyping = useRealtimeStore(s => s.pruneExpiredChatTyping);
   const sentPlain = useRef<Record<string, string>>({});
+  const outbox = useChatOutbox<ChatMessageItem | undefined>({
+    send: async item => {
+      const {data} = await chatApi.sendMessage(
+        item.roomId,
+        item.body,
+        item.replyToMessageId,
+        undefined,
+        item.clientId,
+      );
+      return data.data;
+    },
+    onDelivered: (item, saved) => {
+      if (!saved) {
+        return;
+      }
+      if (item.displayBody) {
+        sentPlain.current[saved.id] = item.displayBody;
+      }
+      setMessages(current => mergeChatMessages(current, [saved]));
+    },
+  });
   const unlocked = useSyncExternalStore(subscribeChatViewUnlocked, isChatViewUnlocked, () => false);
   const preferredRoomId = useSyncExternalStore(subscribeChatPipRoom, chatPipRoomId, () => null);
   const showDeletedMessages = useSyncExternalStore(
@@ -506,7 +531,10 @@ export function MeetStylePip({onClose}: Props) {
   async function send(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || !room || sending) {
+    if (!text || !room) {
+      return;
+    }
+    if (editingMessage && sending) {
       return;
     }
     if (editingMessage) {
@@ -535,7 +563,6 @@ export function MeetStylePip({onClose}: Props) {
       }
       return;
     }
-    setSending(true);
     setNotice(null);
     const replyId = replyingTo?.id;
     try {
@@ -544,20 +571,19 @@ export function MeetStylePip({onClose}: Props) {
         setNotice(chatMessageTooLongAfterSealingError(text));
         return;
       }
-      const {data} = await chatApi.sendMessage(room.id, body, replyId);
-      const saved = data.data;
-      if (saved) {
-        sentPlain.current[saved.id] = text;
-        setMessages(current => mergeChatMessages(current, [saved]));
-      }
       setDraft('');
       setEmojiOpen(false);
       stopTypingSignal();
       setReplyingTo(null);
+      outbox.enqueue({
+        roomId: room.id,
+        replyToMessageId: replyId,
+        body,
+        displayBody: text,
+      });
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Could not send');
     } finally {
-      setSending(false);
       focusComposer(composeRef.current);
     }
   }
@@ -809,10 +835,10 @@ export function MeetStylePip({onClose}: Props) {
     }
     const roomId = room.id;
     const roomName = room.name;
-    askPip(`Clear messages in "${roomName}" on this device only? Other members will still see the chat.`, async () => {
+    askPip(`Clear messages in "${roomName}" on this device only? Other members will still see the notes.`, async () => {
       await chatApi.clearChat(roomId);
       setMessages([]);
-      setNotice('Chat cleared on this device.');
+      setNotice('Notes cleared on this device.');
     });
   }
 
@@ -925,7 +951,7 @@ export function MeetStylePip({onClose}: Props) {
         <button
           type="button"
           className="meet-dock-main"
-          aria-label={liveCamera ? `Restore live stream for ${deviceName ?? 'device'}` : 'Restore chat'}
+          aria-label={liveCamera ? `Restore live stream for ${deviceName ?? 'device'}` : 'Restore notes'}
           onClick={toggleMinimized}>
           <span className="meet-dock-dot" />
           <span className="meet-dock-title">{dockTitle}</span>
@@ -985,7 +1011,7 @@ export function MeetStylePip({onClose}: Props) {
       ) : null}
       <div
         className={`meet-titlebar${liveCamera && !cameraHidden ? ' draggable' : ''}`}
-        title={liveCamera && !cameraHidden ? 'Drag to resize the camera and chat' : undefined}
+        title={liveCamera && !cameraHidden ? 'Drag to resize the camera and notes' : undefined}
         onPointerDown={onBannerPointerDown}
         onPointerMove={onBannerPointerMove}
         onPointerUp={onBannerPointerUp}>
@@ -1046,7 +1072,7 @@ export function MeetStylePip({onClose}: Props) {
                       void startDecrypt();
                     }
                   })}>
-                  {unlocked ? 'Lock chat' : 'Decrypt chat'}
+                  {unlocked ? 'Lock notes' : 'Decrypt notes'}
                 </button>
               ) : null}
               {room.owner ? (
@@ -1082,9 +1108,9 @@ export function MeetStylePip({onClose}: Props) {
                 type="button"
                 role="menuitem"
                 onMouseDown={pressMenu(() => {
-                  void clearNotebook().catch(() => setNotice('Could not clear chat'));
+                  void clearNotebook().catch(() => setNotice('Could not clear notes'));
                 })}>
-                Clear chat
+                Clear notes
               </button>
               {canClearHistoryForEveryone(notebookRole) ? (
                 <button
@@ -1237,7 +1263,7 @@ export function MeetStylePip({onClose}: Props) {
                 )
               ) : null}
               {message.deleted ? null : shown[message.id] ? (
-                <MentionText text={shown[message.id]} members={members} />
+                <MentionText text={shown[message.id]} members={members} linkify={unlocked} />
               ) : message.messageType === 'IMAGE' || message.messageType === 'VIDEO' ? null : (
                 <MentionText text="—" members={members} />
               )}
@@ -1574,7 +1600,7 @@ export function MeetStylePip({onClose}: Props) {
             }
             if (event.key === 'Enter' && !event.shiftKey && mentionChoices.length === 0) {
               event.preventDefault();
-              if (draft.trim() && room && !sending) {
+              if (draft.trim() && room && !(editingMessage && sending)) {
                 void send(event);
               }
               return;
@@ -1636,7 +1662,7 @@ export function MeetStylePip({onClose}: Props) {
           type="submit"
           className="meet-send"
           aria-label="Send"
-          disabled={!room || sending || !draft.trim()}
+          disabled={!room || (Boolean(editingMessage) && sending) || !draft.trim()}
           onMouseDown={event => event.preventDefault()}>
           <SendIcon />
         </button>
@@ -1674,6 +1700,17 @@ export function MeetStylePip({onClose}: Props) {
           onClick={toggleMute}>
           <MicIcon off={muted || childAudioAvailable === false} />
         </button>
+        {streamType === 'CAMERA' ? (
+          <button
+            type="button"
+            className="meet-ctl"
+            aria-label="Flip camera"
+            title="Flip front / back camera"
+            disabled={busy}
+            onClick={() => void flipCamera()}>
+            <FlipCameraIcon />
+          </button>
+        ) : null}
         {recordingSupported ? (
           <button
             type="button"
@@ -1723,7 +1760,26 @@ function CameraIcon({off}: {off: boolean}) {
   );
 }
 
-function MentionText({text, members}: {text: string; members: ChatMemberItem[]}) {
+function FlipCameraIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <path
+        fill="currentColor"
+        d="M9 12c0 1.66 1.34 3 3 3s3-1.34 3-3-1.34-3-3-3-3 1.34-3 3zm8.66-4.05C16.51 6.7 14.37 6 12 6c-1.37 0-2.65.32-3.81.9L9.5 5.5 8 4H4v4l1.41-1.41C6.99 5.59 9.37 5 12 5c2.76 0 5.2.84 7.05 2.26l-.39.69zm-11.32 8.1C7.49 17.3 9.63 18 12 18c1.37 0 2.65-.32 3.81-.9l-1.31 1.4L16 20h4v-4l-1.41 1.41C17.01 18.41 14.63 19 12 19c-2.76 0-5.2-.84-7.05-2.26l.39-.69z"
+      />
+    </svg>
+  );
+}
+
+function MentionText({
+  text,
+  members,
+  linkify = false,
+}: {
+  text: string;
+  members: ChatMemberItem[];
+  linkify?: boolean;
+}) {
   const parts = splitMessageText(text, collectMentionTokens(members));
   return (
     <span>
@@ -1731,6 +1787,23 @@ function MentionText({text, members}: {text: string; members: ChatMemberItem[]})
         part.type === 'mention' ? (
           <span key={index} className="meet-mention">
             {part.value}
+          </span>
+        ) : linkify ? (
+          <span key={index}>
+            {splitTextWithLinks(part.value).map((linkPart, linkIndex) =>
+              linkPart.type === 'link' ? (
+                <a
+                  key={`${index}-${linkIndex}`}
+                  className="chat-message-link"
+                  href={linkPart.href}
+                  target="_blank"
+                  rel="noopener noreferrer">
+                  {linkPart.value}
+                </a>
+              ) : (
+                <span key={`${index}-${linkIndex}`}>{linkPart.value}</span>
+              ),
+            )}
           </span>
         ) : (
           <span key={index}>{part.value}</span>
@@ -1994,8 +2067,8 @@ const MEET_PIP_CSS = `
 .meet-replying button { border: 0; background: transparent; color: #e8eaed; cursor: pointer; font-size: 18px; line-height: 1; }
 .meet-deleted { display: block; font-size: 11px; font-weight: 700; color: #f6c453; margin-bottom: 2px; }
 .meet-receipt { margin-left: 6px; font-size: 12px; letter-spacing: -1px; }
-.meet-receipt--sent, .meet-receipt--delivered { color: #8ab4f8; }
-.meet-receipt--read { color: #22c55e; }
+.meet-receipt--sent, .meet-receipt--delivered { color: #94a3b8; }
+.meet-receipt--read { color: #2563eb; }
 .meet-bubble-label { display: block; font-size: 11px; color: #9aa0a6; margin-bottom: 2px; }
 .meet-compose { position: relative; display: flex; align-items: flex-end; gap: 8px; margin: 8px 16px; padding: 6px 8px 6px 16px; background: #3c4043; border-radius: 24px; }
 .meet-typing { margin: 0 22px 0; min-height: 16px; font-size: 12px; font-weight: 600; font-style: italic; color: #8ab4f8; }
@@ -2035,6 +2108,7 @@ const MEET_PIP_CSS = `
 .meet-send:disabled { color: #5f6368; cursor: default; }
 .meet-controls { display: flex; justify-content: center; gap: 18px; padding: 10px 12px 16px; }
 .meet-ctl { width: 52px; height: 52px; border: 0; border-radius: 50%; background: #3c4043; color: #fff; cursor: pointer; display: grid; place-items: center; }
+.meet-ctl:disabled { opacity: 0.45; cursor: default; }
 .meet-ctl.hot, .meet-ctl.end { background: #ea4335; }
 .meet-audio-notice { margin: 0 16px 8px; padding: 8px 12px; border-radius: 10px; background: #3c4043; color: #fdd663; font-size: 12px; line-height: 1.35; text-align: center; }
 .meet-audio-notice--muted { color: #e8eaed; background: #2d2e31; }
