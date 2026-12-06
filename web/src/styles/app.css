@@ -1347,6 +1347,28 @@ h2 {
   object-fit: cover;
 }
 
+.chat-call-stage-portal-root {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.chat-call-pip-body--stage-host {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.chat-call-pip-body--stage-host .chat-call-stage {
+  height: 100%;
+  min-height: 0;
+}
+
+.chat-call-pip-body--stage-host .chat-call-tile {
+  min-height: 0;
+}
+
 .chat-call-header-status {
   display: inline-flex;
   align-items: center;
@@ -1411,7 +1433,8 @@ h2 {
 .chat-call-tile video {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  /* contain: show the full camera frame. cover cropped/zoomed faces on the large stage. */
+  object-fit: contain;
   background: #111214;
 }
 
@@ -5771,6 +5794,30 @@ body.chat-resizing * {
   overflow-wrap: anywhere;
   word-break: break-word;
   font-family: inherit, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
+}
+
+.chat-message-link {
+  color: #2563eb !important;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  word-break: break-all;
+  cursor: pointer;
+}
+
+.chat-message-link:hover {
+  color: #1d4ed8 !important;
+}
+
+.chat-message-bubble--own .chat-message-link,
+.chat-message-bubble--parent-a .chat-message-link,
+.chat-message-bubble--parent-b .chat-message-link {
+  color: #2563eb !important;
+}
+
+.chat-message-bubble--own .chat-message-link:hover,
+.chat-message-bubble--parent-a .chat-message-link:hover,
+.chat-message-bubble--parent-b .chat-message-link:hover {
+  color: #1d4ed8 !important;
 }
 
 .chat-message-mention {
