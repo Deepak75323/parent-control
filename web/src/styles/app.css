@@ -1152,6 +1152,8 @@ h2 {
   position: fixed;
   z-index: 90;
   width: min(280px, calc(100vw - 32px));
+  min-width: 200px;
+  max-width: min(720px, calc(100vw - 16px));
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1163,6 +1165,21 @@ h2 {
   cursor: grab;
   touch-action: none;
   user-select: none;
+  overflow: visible;
+}
+
+.chat-call-pip.resizing {
+  cursor: grabbing;
+}
+
+.chat-call-pip.resizing .chat-call-pip-resize-n,
+.chat-call-pip.resizing .chat-call-pip-resize-s {
+  cursor: ns-resize;
+}
+
+.chat-call-pip.resizing .chat-call-pip-resize-w,
+.chat-call-pip.resizing .chat-call-pip-resize-e {
+  cursor: ew-resize;
 }
 
 .chat-call-connected-main--button {
@@ -1206,9 +1223,114 @@ h2 {
 .chat-call-pip-body {
   position: relative;
   height: 140px;
+  min-height: 96px;
   border-radius: 8px;
   overflow: hidden;
   background: #2b2d31;
+  flex: 0 0 auto;
+}
+
+.chat-call-pip-resize {
+  position: absolute;
+  z-index: 60;
+  touch-action: none;
+}
+
+.chat-call-pip-resize-corner {
+  width: 26px;
+  height: 26px;
+}
+
+.chat-call-pip-resize-corner::after {
+  content: '';
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  opacity: 0.9;
+}
+
+.chat-call-pip-resize-nw {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.chat-call-pip-resize-nw::after {
+  top: 6px;
+  left: 6px;
+  border-top: 2px solid #b5bac1;
+  border-left: 2px solid #b5bac1;
+}
+
+.chat-call-pip-resize-ne {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.chat-call-pip-resize-ne::after {
+  top: 6px;
+  right: 6px;
+  border-top: 2px solid #b5bac1;
+  border-right: 2px solid #b5bac1;
+}
+
+.chat-call-pip-resize-sw {
+  left: 0;
+  bottom: 0;
+  cursor: nesw-resize;
+}
+
+.chat-call-pip-resize-sw::after {
+  left: 6px;
+  bottom: 6px;
+  border-bottom: 2px solid #b5bac1;
+  border-left: 2px solid #b5bac1;
+}
+
+.chat-call-pip-resize-se {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+
+.chat-call-pip-resize-se::after {
+  right: 6px;
+  bottom: 6px;
+  border-right: 2px solid #b5bac1;
+  border-bottom: 2px solid #b5bac1;
+}
+
+.chat-call-pip-resize-n {
+  top: 0;
+  left: 26px;
+  right: 26px;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.chat-call-pip-resize-s {
+  left: 26px;
+  right: 26px;
+  bottom: 0;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.chat-call-pip-resize-w {
+  top: 26px;
+  left: 0;
+  bottom: 26px;
+  width: 12px;
+  cursor: ew-resize;
+}
+
+.chat-call-pip-resize-e {
+  top: 26px;
+  right: 0;
+  bottom: 26px;
+  width: 12px;
+  cursor: ew-resize;
 }
 
 .chat-call-pip-body .chat-call-tile,
