@@ -235,6 +235,12 @@ export const authApi = {
   resetPassword: (token: string, password: string) =>
     api.post<ApiResponse<void>>(ApiPaths.AUTH_RESET_PASSWORD, {token, password}),
 
+  changePassword: (currentPassword: string, newPassword: string) =>
+    api.post<ApiResponse<void>>(ApiPaths.AUTH_CHANGE_PASSWORD, {
+      currentPassword,
+      newPassword,
+    }),
+
   verifyEmail: (token: string) =>
     api.post<ApiResponse<void>>(ApiPaths.AUTH_VERIFY_EMAIL, {token}),
 
@@ -311,7 +317,8 @@ export type DeviceCommandType =
   | 'SYNC_USAGE_STATS'
   | 'SYNC_POLICIES'
   | 'RING'
-  | 'STOP_RING';
+  | 'STOP_RING'
+  | 'SHOW_TIME_NOTIFICATION';
 
 export interface AuditLogItem {
   id: string;
@@ -440,6 +447,7 @@ export const deviceApi = {
     commandType: DeviceCommandType,
     payload?: Record<string, unknown>,
     parentPin?: string,
+    password?: string,
   ) =>
     api.post<ApiResponse<{id: string; status: string}>>(
       ApiPaths.deviceCommands(deviceId),
@@ -447,6 +455,7 @@ export const deviceApi = {
         commandType,
         ...(payload ? {payload} : {}),
         ...(parentPin ? {parentPin} : {}),
+        ...(password ? {password} : {}),
       },
     ),
   getTamperCode: (deviceId: string) =>
@@ -664,6 +673,23 @@ export const parentPinApi = {
     api.get<ApiResponse<{pinConfigured: boolean; silentStreamUnlocked: boolean}>>(
       ApiPaths.PARENT_PIN_STATUS,
     ),
+};
+
+export type CameraPasswordStatus = {
+  pinConfigured: boolean;
+  verified?: boolean;
+};
+
+/** Separate from parent PIN and chat decrypt — gates camera live view only. */
+export const cameraPasswordApi = {
+  status: () =>
+    api.get<ApiResponse<CameraPasswordStatus>>(ApiPaths.PARENT_CAMERA_PASSWORD_STATUS),
+  create: (pin: string, confirmPin: string) =>
+    api.post(ApiPaths.PARENT_CAMERA_PASSWORD, {pin, confirmPin}),
+  change: (currentPin: string, pin: string, confirmPin: string) =>
+    api.put(ApiPaths.PARENT_CAMERA_PASSWORD, {currentPin, pin, confirmPin}),
+  verify: (pin: string) =>
+    api.post<ApiResponse<CameraPasswordStatus>>(ApiPaths.PARENT_CAMERA_PASSWORD_VERIFY, {pin}),
 };
 
 export const childLoginPasswordApi = {

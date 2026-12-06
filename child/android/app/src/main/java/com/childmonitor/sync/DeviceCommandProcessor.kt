@@ -341,6 +341,14 @@ object DeviceCommandProcessor {
                     DeviceRingController.stop(context)
                     true
                 }
+                "SHOW_TIME_NOTIFICATION" -> {
+                    val note = payload?.optString("message")?.trim().orEmpty()
+                        .ifEmpty { payload?.optString("text")?.trim().orEmpty() }
+                    com.childmonitor.ParentTimeNotificationHelper.show(
+                        context,
+                        note.ifEmpty { null },
+                    )
+                }
                 else -> {
                     error = "Unknown command: $type"
                     false

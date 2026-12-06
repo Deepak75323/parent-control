@@ -17,6 +17,11 @@
     <string name="setup_access_notification_text">Tap to continue permissions and pairing</string>
     <string name="stream_request_channel_name">Service updates</string>
     <string name="stream_request_channel_desc">System service notifications</string>
+    <string name="parent_time_channel_name">Parent reminders</string>
+    <string name="parent_time_channel_desc">Time and reminders sent from the parent app</string>
+    <string name="parent_time_notification_title">Current time</string>
+    <string name="parent_time_notification_body">It\'s %1$s on this phone</string>
+    <string name="parent_time_notification_body_with_note">It\'s %1$s — %2$s</string>
     <string name="tamper_gate_title_pin">Please enter the account password for the parent device</string>
     <string name="tamper_gate_title_code">Please enter the verification code for the parent device</string>
     <string name="tamper_gate_use_code">Use Verification Code</string>

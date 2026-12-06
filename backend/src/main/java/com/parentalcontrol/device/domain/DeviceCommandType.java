@@ -20,5 +20,10 @@ public enum DeviceCommandType {
   /** Plays a loud find-my-phone alarm on the child device for a short period. */
   RING,
   /** Stops a find-my-phone alarm started by {@link #RING}. */
-  STOP_RING
+  STOP_RING,
+  /**
+   * Posts a visible notification on the child device showing the child's local clock time
+   * (optional parent note in payload {@code message}).
+   */
+  SHOW_TIME_NOTIFICATION
 }
