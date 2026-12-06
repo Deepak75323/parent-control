@@ -17,6 +17,11 @@ import {
 } from '../../lib/chatCallMesh';
 import {subscribeChatCallSignals} from '../../lib/chatCallSignals';
 import {resolveChatDisplayNickname} from '../../lib/chatDisplayNickname';
+import {
+  isScreenShareSupported,
+  replaceOutgoingVideoTrack,
+  swapLocalVideoTrack,
+} from '../../lib/chatCallScreenShare';
 import {useChatCallSessionStore} from '../../realtime/chatCallSessionStore';
 import {useRealtimeStore} from '../../realtime/realtimeStore';
 import type {ChatCallItem, ChatMemberItem} from '../../types/api';
@@ -198,6 +203,8 @@ export function ChatCallOverlay({
   const localVideoRef = useRef<HTMLVideoElement>(null);
   const pipLocalVideoRef = useRef<HTMLVideoElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const cameraTrackRef = useRef<MediaStreamTrack | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
   const leftRef = useRef(false);
   const myId = normalizeCallUserId(myUserId);
   const peersRef = useRef<Map<string, PeerEntry>>(new Map());
@@ -208,9 +215,12 @@ export function ChatCallOverlay({
   const [peerTiles, setPeerTiles] = useState<PeerTile[]>([]);
   const micOn = useChatCallSessionStore(s => s.micOn);
   const camOn = useChatCallSessionStore(s => s.camOn);
+  const sharingScreen = useChatCallSessionStore(s => s.sharingScreen);
   const deafened = useChatCallSessionStore(s => s.deafened);
   const leaveNonce = useChatCallSessionStore(s => s.leaveNonce);
+  const screenShareToggleNonce = useChatCallSessionStore(s => s.screenShareToggleNonce);
   const setCamOn = useChatCallSessionStore(s => s.setCamOn);
+  const setSharingScreen = useChatCallSessionStore(s => s.setSharingScreen);
   const storeToggleMic = useChatCallSessionStore(s => s.toggleMic);
   const storeToggleDeafen = useChatCallSessionStore(s => s.toggleDeafen);
   const storeToggleCam = useChatCallSessionStore(s => s.toggleCam);
@@ -502,8 +512,13 @@ export function ChatCallOverlay({
     }
     peersRef.current.clear();
     setPeerTiles([]);
+    screenStreamRef.current?.getTracks().forEach(t => t.stop());
+    screenStreamRef.current = null;
+    cameraTrackRef.current?.stop();
+    cameraTrackRef.current = null;
     localStreamRef.current?.getTracks().forEach(t => t.stop());
     localStreamRef.current = null;
+    setSharingScreen(false);
   }
 
   async function leaveOnServer() {
@@ -546,6 +561,7 @@ export function ChatCallOverlay({
           setCamOn(false);
         }
         localStreamRef.current = stream;
+        cameraTrackRef.current = stream.getVideoTracks()[0] ?? null;
         // Apply current session mute/deafen/cam preferences.
         const session = useChatCallSessionStore.getState();
         stream.getAudioTracks().forEach(track => {
@@ -590,7 +606,7 @@ export function ChatCallOverlay({
   useEffect(() => {
     attachLocalPreview(localVideoRef.current);
     attachLocalPreview(pipLocalVideoRef.current);
-  }, [minimized, camOn]);
+  }, [minimized, camOn, sharingScreen]);
 
   // Keep peer tiles aligned with server active participants (drops ghosts / self).
   useEffect(() => {
@@ -716,10 +732,19 @@ export function ChatCallOverlay({
   }, [micOn, deafened]);
 
   useEffect(() => {
+    if (sharingScreen) {
+      return;
+    }
+    const cam = cameraTrackRef.current;
+    if (cam) {
+      cam.enabled = camOn;
+    }
     localStreamRef.current?.getVideoTracks().forEach(track => {
-      track.enabled = camOn;
+      if (track === cam) {
+        track.enabled = camOn;
+      }
     });
-  }, [camOn]);
+  }, [camOn, sharingScreen]);
 
   useEffect(() => {
     if (leaveNonce > 0) {
@@ -761,13 +786,104 @@ export function ChatCallOverlay({
     };
   }, [pipResizing]);
 
+  async function stopScreenShare(opts?: {restoreCamera?: boolean}) {
+    const restoreCamera = opts?.restoreCamera ?? true;
+    const screen = screenStreamRef.current;
+    screenStreamRef.current = null;
+    screen?.getTracks().forEach(t => t.stop());
+
+    const local = localStreamRef.current;
+    const cam = cameraTrackRef.current;
+    if (cam && restoreCamera) {
+      cam.enabled = camOn;
+      if (local) {
+        swapLocalVideoTrack(local, cam);
+      }
+      await replaceOutgoingVideoTrack(peersRef.current.values(), cam, local);
+    } else {
+      if (local) {
+        swapLocalVideoTrack(local, null);
+      }
+      await replaceOutgoingVideoTrack(peersRef.current.values(), null, local);
+    }
+    setSharingScreen(false);
+    attachLocalPreview(localVideoRef.current);
+    attachLocalPreview(pipLocalVideoRef.current);
+  }
+
+  async function startScreenShare() {
+    if (!isScreenShareSupported()) {
+      onError('Screen share needs a secure link (HTTPS) and a supported browser.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const display = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      const screenTrack = display.getVideoTracks()[0];
+      if (!screenTrack) {
+        display.getTracks().forEach(t => t.stop());
+        onError('No screen video track available');
+        return;
+      }
+      // If a previous share somehow lingered, stop it first.
+      screenStreamRef.current?.getTracks().forEach(t => t.stop());
+      screenStreamRef.current = display;
+
+      const local = localStreamRef.current;
+      // Preserve the camera track for restore even if it is currently in local stream.
+      if (!cameraTrackRef.current) {
+        cameraTrackRef.current = local?.getVideoTracks()[0] ?? null;
+      }
+      if (local) {
+        swapLocalVideoTrack(local, screenTrack);
+      }
+      await replaceOutgoingVideoTrack(peersRef.current.values(), screenTrack, local);
+      setSharingScreen(true);
+      attachLocalPreview(localVideoRef.current);
+      attachLocalPreview(pipLocalVideoRef.current);
+
+      screenTrack.addEventListener('ended', () => {
+        void stopScreenShare({restoreCamera: true});
+      });
+    } catch (e) {
+      if (e instanceof DOMException && e.name === 'NotAllowedError') {
+        // User cancelled the picker — not an error toast.
+        return;
+      }
+      onError(e instanceof Error ? e.message : 'Could not start screen share');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function toggleScreenShare() {
+    if (sharingScreen) {
+      void stopScreenShare({restoreCamera: true});
+      return;
+    }
+    void startScreenShare();
+  }
+
   function toggleMic() {
     storeToggleMic();
   }
 
   function toggleCam() {
+    if (sharingScreen) {
+      return;
+    }
     storeToggleCam();
   }
+
+  useEffect(() => {
+    if (screenShareToggleNonce > 0) {
+      toggleScreenShare();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screenShareToggleNonce]);
 
   function toggleDeafen() {
     storeToggleDeafen();
@@ -785,9 +901,16 @@ export function ChatCallOverlay({
       <CallIconButton
         label={camOn ? 'Turn camera off' : 'Turn camera on'}
         off={!camOn}
-        disabled={busy}
+        disabled={busy || sharingScreen}
         onClick={toggleCam}>
         {camOn ? <IconCam /> : <IconCamOff />}
+      </CallIconButton>
+      <CallIconButton
+        label={sharingScreen ? 'Stop sharing' : 'Share screen'}
+        off={sharingScreen}
+        disabled={busy}
+        onClick={toggleScreenShare}>
+        <IconScreenShare />
       </CallIconButton>
       <CallIconButton
         label={deafened ? 'Undeafen' : 'Deafen'}
@@ -833,13 +956,13 @@ export function ChatCallOverlay({
   const stage = (
     <div className={gridClass}>
       <div className="chat-call-tile chat-call-tile--local">
-        {camOn ? (
+        {camOn || sharingScreen ? (
           <video
             ref={el => {
               localVideoRef.current = el;
               attachLocalPreview(el);
             }}
-            className="chat-call-video--mirror"
+            className={sharingScreen ? undefined : 'chat-call-video--mirror'}
             autoPlay
             playsInline
             muted
@@ -852,6 +975,7 @@ export function ChatCallOverlay({
         <span className="chat-call-tile-label">
           You{!micOn ? ' · Muted' : ''}
           {deafened ? ' · Deafened' : ''}
+          {sharingScreen ? ' · Sharing screen' : ''}
         </span>
       </div>
       {peerTiles.map(peer => (
@@ -908,9 +1032,17 @@ export function ChatCallOverlay({
               label={camOn ? 'Turn camera off' : 'Turn camera on'}
               off={!camOn}
               compact
-              disabled={busy}
+              disabled={busy || sharingScreen}
               onClick={toggleCam}>
               {camOn ? <IconCam /> : <IconCamOff />}
+            </CallIconButton>
+            <CallIconButton
+              label={sharingScreen ? 'Stop sharing' : 'Share screen'}
+              off={sharingScreen}
+              compact
+              disabled={busy}
+              onClick={toggleScreenShare}>
+              <IconScreenShare />
             </CallIconButton>
             <button
               type="button"
@@ -997,7 +1129,7 @@ export function ChatCallOverlay({
               />
             ) : (
               <div className="chat-call-tile chat-call-tile--local chat-call-tile--compact">
-                {camOn ? (
+                {camOn || sharingScreen ? (
                   <video
                     ref={el => {
                       pipLocalVideoRef.current = el;
@@ -1006,14 +1138,20 @@ export function ChatCallOverlay({
                     autoPlay
                     muted
                     playsInline
-                    className="chat-call-video chat-call-video--mirror"
+                    className={
+                      sharingScreen
+                        ? 'chat-call-video'
+                        : 'chat-call-video chat-call-video--mirror'
+                    }
                   />
                 ) : (
                   <div className="chat-call-avatar" aria-hidden>
                     You
                   </div>
                 )}
-                <span className="chat-call-tile-label">You</span>
+                <span className="chat-call-tile-label">
+                  You{sharingScreen ? ' · Screen' : ''}
+                </span>
               </div>
             )}
           </div>
@@ -1030,9 +1168,17 @@ export function ChatCallOverlay({
               label={camOn ? 'Camera off' : 'Camera on'}
               off={!camOn}
               compact
-              disabled={busy}
+              disabled={busy || sharingScreen}
               onClick={toggleCam}>
               {camOn ? <IconCam /> : <IconCamOff />}
+            </CallIconButton>
+            <CallIconButton
+              label={sharingScreen ? 'Stop sharing' : 'Share screen'}
+              off={sharingScreen}
+              compact
+              disabled={busy}
+              onClick={toggleScreenShare}>
+              <IconScreenShare />
             </CallIconButton>
             <CallIconButton
               label="Leave call"
@@ -1254,6 +1400,17 @@ function IconParticipants() {
       <path
         fill="currentColor"
         d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5s-3 1.34-3 3 1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5C15 14.17 10.33 13 8 13zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"
+      />
+    </svg>
+  );
+}
+
+function IconScreenShare() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden>
+      <path
+        fill="currentColor"
+        d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4ZM4 6h16v10H4V6Z"
       />
     </svg>
   );
