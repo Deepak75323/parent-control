@@ -15,20 +15,24 @@ export function ChatVoiceSelfBar({displayName, seed, onOpenSettings}: Props) {
   const micOn = useChatCallSessionStore(s => s.micOn);
   const deafened = useChatCallSessionStore(s => s.deafened);
   const camOn = useChatCallSessionStore(s => s.camOn);
+  const sharingScreen = useChatCallSessionStore(s => s.sharingScreen);
   const toggleMic = useChatCallSessionStore(s => s.toggleMic);
   const toggleDeafen = useChatCallSessionStore(s => s.toggleDeafen);
   const toggleCam = useChatCallSessionStore(s => s.toggleCam);
+  const requestToggleScreenShare = useChatCallSessionStore(s => s.requestToggleScreenShare);
   const requestLeave = useChatCallSessionStore(s => s.requestLeave);
   const setMinimized = useChatCallSessionStore(s => s.setMinimized);
 
   const voiceLabel = channelName || roomName || 'Voice';
   const status = !joined
     ? 'Online'
-    : deafened
-      ? 'Deafened'
-      : !micOn
-        ? 'Muted'
-        : 'Connected';
+    : sharingScreen
+      ? 'Sharing screen'
+      : deafened
+        ? 'Deafened'
+        : !micOn
+          ? 'Muted'
+          : 'Connected';
 
   return (
     <div className="chat-voice-self" aria-label="Voice controls">
@@ -71,12 +75,21 @@ export function ChatVoiceSelfBar({displayName, seed, onOpenSettings}: Props) {
         </button>
         <button
           type="button"
-          className={`chat-voice-self-btn${!camOn ? ' chat-voice-self-btn--off' : ''}`}
-          disabled={!joined}
+          className={`chat-voice-self-btn${!camOn || sharingScreen ? ' chat-voice-self-btn--off' : ''}`}
+          disabled={!joined || sharingScreen}
           aria-label={camOn ? 'Turn camera off' : 'Turn camera on'}
-          title={camOn ? 'Camera off' : 'Camera on'}
+          title={sharingScreen ? 'Camera unavailable while sharing' : camOn ? 'Camera off' : 'Camera on'}
           onClick={toggleCam}>
           {camOn ? <IconCam /> : <IconCamOff />}
+        </button>
+        <button
+          type="button"
+          className={`chat-voice-self-btn${sharingScreen ? ' chat-voice-self-btn--off' : ''}`}
+          disabled={!joined}
+          aria-label={sharingScreen ? 'Stop sharing' : 'Share screen'}
+          title={sharingScreen ? 'Stop sharing' : 'Share screen'}
+          onClick={requestToggleScreenShare}>
+          <IconScreenShare />
         </button>
         {joined ? (
           <button
@@ -91,7 +104,7 @@ export function ChatVoiceSelfBar({displayName, seed, onOpenSettings}: Props) {
           <button
             type="button"
             className="chat-voice-self-btn"
-            aria-label="Chat settings"
+            aria-label="Notes settings"
             title="Settings"
             onClick={onOpenSettings}>
             <IconSettings />
@@ -163,6 +176,17 @@ function IconCamOff() {
       <path
         fill="currentColor"
         d="M3.27 2 2 3.27 4.73 6H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h11c.35 0 .68-.1.97-.26L19.73 22 21 20.73 3.27 2ZM17 10.5l4-4v11l-2.39-2.39.01-.11V10.5H17ZM15 8.82 7.18 16H4V8h9.18L15 8.82Z"
+      />
+    </svg>
+  );
+}
+
+function IconScreenShare() {
+  return (
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+      <path
+        fill="currentColor"
+        d="M20 18c1.1 0 1.99-.9 1.99-2L22 6c0-1.1-.9-2-2-2H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2H0v2h24v-2h-4ZM4 6h16v10H4V6Z"
       />
     </svg>
   );
