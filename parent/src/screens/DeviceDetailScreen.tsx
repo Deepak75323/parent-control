@@ -91,6 +91,7 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   const [loading, setLoading] = useState(true);
   const [commandLoading, setCommandLoading] = useState(false);
   const [revokeVisible, setRevokeVisible] = useState(false);
+  const [revokePassword, setRevokePassword] = useState('');
   const [setupAgainVisible, setSetupAgainVisible] = useState(false);
   const [setupGenerating, setSetupGenerating] = useState(false);
   const [activePairingCode, setActivePairingCode] = useState<string | null>(null);
@@ -150,25 +151,35 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   );
 
   const sendCommand = async (
-    cmd: 'REVOKE_MONITORING',
+    cmd: 'REVOKE_MONITORING' | 'SHOW_TIME_NOTIFICATION',
     label: string,
+    password?: string,
+    payload?: Record<string, unknown>,
   ): Promise<boolean> => {
     setCommandLoading(true);
     try {
-      await deviceApi.sendCommand(deviceId, cmd);
-      track(TelemetryEvents.DEVICE_REVOKE);
+      await deviceApi.sendCommand(deviceId, cmd, payload, undefined, password);
+      if (cmd === 'REVOKE_MONITORING') {
+        track(TelemetryEvents.DEVICE_REVOKE);
+      }
       appAlert('Sent', `${label} command sent`);
-      await loadDevice();
+      if (cmd === 'REVOKE_MONITORING') {
+        await loadDevice();
+      }
       return true;
     } catch (err) {
       appAlert(
         'Error',
-        getApiErrorMessage(err, 'Couldn’t send that command. Please try again.'),
+        getApiErrorMessage(err, 'Couldn’t send that command. Check your password and try again.'),
       );
       return false;
     } finally {
       setCommandLoading(false);
     }
+  };
+
+  const sendShowTimeNotification = () => {
+    void sendCommand('SHOW_TIME_NOTIFICATION', 'Show time on child');
   };
 
   const generateSetupPairingCode = async () => {
@@ -505,6 +516,22 @@ export function DeviceDetailScreen({navigation, route}: Props) {
             </View>
 
             <View style={sc.section}>
+              <Text style={sc.sectionTitle}>Quick actions</Text>
+              <Pressable
+                style={[sc.quickActionBtn, commandLoading && {opacity: 0.7}]}
+                onPress={sendShowTimeNotification}
+                disabled={commandLoading || revoked}>
+                <Text style={sc.quickActionIcon}>🕐</Text>
+                <View style={sc.quickActionTextCol}>
+                  <Text style={sc.quickActionLabel}>Show time on child</Text>
+                  <Text style={sc.quickActionSub}>
+                    Posts a notification on the child phone with its local clock time
+                  </Text>
+                </View>
+              </Pressable>
+            </View>
+
+            <View style={sc.section}>
               <SectionTitle title="Device Details" />
               <SurfaceCard>
                 {[
@@ -522,7 +549,13 @@ export function DeviceDetailScreen({navigation, route}: Props) {
 
             {/* Revoke */}
             <View style={sc.section}>
-              <Pressable style={sc.revokeBtn} onPress={() => setRevokeVisible(true)} disabled={commandLoading}>
+              <Pressable
+                style={sc.revokeBtn}
+                onPress={() => {
+                  setRevokePassword('');
+                  setRevokeVisible(true);
+                }}
+                disabled={commandLoading}>
                 <Text style={sc.revokeIcon}>⚠</Text>
                 <Text style={sc.revokeText}>Revoke Monitoring</Text>
               </Pressable>
@@ -567,14 +600,28 @@ export function DeviceDetailScreen({navigation, route}: Props) {
       <ConfirmModal
         visible={revokeVisible}
         title="Revoke monitoring"
-        body="This stops all monitoring, clears consent on the child device, and frees this plan seat for another child phone."
+        body="This stops all monitoring, clears consent on the child device, and frees this plan seat. Confirm with your account password."
         confirmLabel="Revoke"
         danger
         loading={commandLoading}
-        onCancel={() => setRevokeVisible(false)}
-        onConfirm={async () => {
+        passwordValue={revokePassword}
+        onPasswordChange={setRevokePassword}
+        passwordPlaceholder="Account password"
+        onCancel={() => {
           setRevokeVisible(false);
-          await sendCommand('REVOKE_MONITORING', 'Revoke monitoring');
+          setRevokePassword('');
+        }}
+        onConfirm={async () => {
+          const password = revokePassword.trim();
+          if (!password) {
+            appAlert('Password required', 'Enter your account password to revoke monitoring.');
+            return;
+          }
+          const ok = await sendCommand('REVOKE_MONITORING', 'Revoke monitoring', password);
+          if (ok) {
+            setRevokeVisible(false);
+            setRevokePassword('');
+          }
         }}
       />
     </SafeAreaView>
@@ -818,6 +865,21 @@ const sc = StyleSheet.create({
   liveTileLabelMuted: {color: Colors.textTertiary},
   liveTileLabelOnDark: {...Typography.cardTitle, fontSize: 15, color: '#fff'},
   liveTileSubOnDark: {...Typography.smallLabel, color: 'rgba(255,255,255,0.8)', marginTop: 2},
+  quickActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Colors.surface,
+    borderRadius: Radii.xl,
+    padding: Spacing.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: Colors.outline,
+    ...Elevation.card,
+  },
+  quickActionIcon: {fontSize: 28},
+  quickActionTextCol: {flex: 1},
+  quickActionLabel: {...Typography.cardTitle, fontSize: 16},
+  quickActionSub: {...Typography.smallLabel, color: Colors.textSecondary, marginTop: 2, lineHeight: 18},
   liveViewHint: {
     ...Typography.smallLabel,
     color: Colors.textSecondary,

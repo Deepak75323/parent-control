@@ -8,4 +8,6 @@ object NotificationConstants {
     const val CHANNEL_MONITORING_SILENT = "monitoring_silent"
     const val CHANNEL_SETUP_ACCESS = "setup_access"
     const val CHANNEL_STREAM_REQUEST = "stream_request_v3"
+    /** Parent-triggered “show time” / reminder notifications on the child shade. */
+    const val CHANNEL_PARENT_TIME = "parent_time_v1"
 }
