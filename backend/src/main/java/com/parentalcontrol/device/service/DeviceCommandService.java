@@ -29,6 +29,7 @@ import com.parentalcontrol.user.dao.UserDao;
 import com.parentalcontrol.user.domain.ParentProfile;
 import com.parentalcontrol.user.domain.User;
 import com.parentalcontrol.user.service.ParentPinService;
+import com.parentalcontrol.user.service.ShowTimeNotificationSettingsService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -58,6 +59,7 @@ public class DeviceCommandService {
   private final ObjectMapper objectMapper;
   private final CommandObservabilityService commandObservabilityService;
   private final FeatureGateService featureGateService;
+  private final ShowTimeNotificationSettingsService showTimeNotificationSettingsService;
 
   @Transactional
   public DeviceCommandResponse sendCommand(UUID deviceId, DeviceCommandRequest request) {
@@ -90,6 +92,21 @@ public class DeviceCommandService {
         deviceId,
         Map.of("commandId", command.getId().toString()));
 
+    return toResponse(command);
+  }
+
+  @Transactional(readOnly = true)
+  public DeviceCommandResponse getCommand(UUID deviceId, UUID commandId) {
+    requireOwnedDevice(deviceId);
+    DeviceCommand command =
+        deviceCommandRepository
+            .findById(commandId)
+            .orElseThrow(
+                () ->
+                    new BusinessException(ErrorCode.NOT_FOUND, MessageConstants.COMMAND_NOT_FOUND));
+    if (!command.getDeviceId().equals(deviceId)) {
+      throw new BusinessException(ErrorCode.NOT_FOUND, MessageConstants.COMMAND_NOT_FOUND);
+    }
     return toResponse(command);
   }
 
@@ -416,6 +433,12 @@ public class DeviceCommandService {
       throw new BusinessException(
           ErrorCode.REPAIR_REQUIRED, MessageConstants.DEVICE_MONITORING_REVOKED_RE_PAIR_REQUIRED);
     }
+    if (type == DeviceCommandType.SHOW_TIME_NOTIFICATION
+        && !showTimeNotificationSettingsService.isEnabledForProfile(device.getParentProfileId())) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR,
+          MessageConstants.SHOW_TIME_NOTIFICATION_DISABLED_IN_SETTINGS);
+    }
   }
 
   private static boolean isRemoteControlCommand(DeviceCommandType type) {
@@ -507,6 +530,18 @@ public class DeviceCommandService {
         .commandType(command.getCommandType())
         .status(command.getStatus())
         .createdAt(command.getCreatedAt())
+        .completedAt(command.getCompletedAt())
+        .errorMessage(humanizeCommandError(command.getErrorMessage()))
         .build();
+  }
+
+  private static String humanizeCommandError(String raw) {
+    if (raw == null || raw.isBlank()) {
+      return raw;
+    }
+    if ("NOTIFICATION_PERMISSION_DENIED".equals(raw.trim())) {
+      return MessageConstants.SHOW_TIME_NOTIFICATION_PERMISSION_DENIED_ON_CHILD;
+    }
+    return raw;
   }
 }

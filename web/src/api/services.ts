@@ -61,12 +61,28 @@ export const deviceApi = {
     payload?: Record<string, unknown>,
     options?: {password?: string; parentPin?: string},
   ) =>
-    api.post<ApiResponse<{id: string; status: string}>>(ApiPaths.deviceCommands(deviceId), {
+    api.post<
+      ApiResponse<{
+        id: string;
+        status: string;
+        errorMessage?: string | null;
+        completedAt?: string | null;
+      }>
+    >(ApiPaths.deviceCommands(deviceId), {
       commandType,
       ...(payload ? {payload} : {}),
       ...(options?.password ? {password: options.password} : {}),
       ...(options?.parentPin ? {parentPin: options.parentPin} : {}),
     }),
+  getCommand: (deviceId: string, commandId: string) =>
+    api.get<
+      ApiResponse<{
+        id: string;
+        status: string;
+        errorMessage?: string | null;
+        completedAt?: string | null;
+      }>
+    >(ApiPaths.deviceCommand(deviceId, commandId)),
 };
 
 export const monitoringApi = {
@@ -248,6 +264,13 @@ export const sharePresenceApi = {
     api.get<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHARE_PRESENCE_STATUS),
   setEnabled: (enabled: boolean) =>
     api.post<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHARE_PRESENCE, {enabled}),
+};
+
+export const showTimeNotificationApi = {
+  status: () =>
+    api.get<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHOW_TIME_NOTIFICATION_STATUS),
+  setEnabled: (enabled: boolean) =>
+    api.post<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHOW_TIME_NOTIFICATION, {enabled}),
 };
 
 export type PortalStatus = {disabled: boolean};

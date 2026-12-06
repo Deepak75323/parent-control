@@ -20,6 +20,8 @@ export const ApiPaths = {
   deviceUsageStats: (deviceId: string) => `${V1}/devices/${deviceId}/usage-stats`,
   deviceGeofences: (deviceId: string) => `${V1}/devices/${deviceId}/geofences`,
   deviceCommands: (deviceId: string) => `${V1}/devices/${deviceId}/commands`,
+  deviceCommand: (deviceId: string, commandId: string) =>
+    `${V1}/devices/${deviceId}/commands/${commandId}`,
   pairingCodeStatus: (code: string) =>
     `${V1}/devices/pairing-code/${encodeURIComponent(code)}/status`,
 
@@ -63,6 +65,8 @@ export const ApiPaths = {
   PARENT_READ_RECEIPTS_STATUS: `${V1}/parent/read-receipts/status`,
   PARENT_SHARE_PRESENCE: `${V1}/parent/share-presence`,
   PARENT_SHARE_PRESENCE_STATUS: `${V1}/parent/share-presence/status`,
+  PARENT_SHOW_TIME_NOTIFICATION: `${V1}/parent/show-time-notification`,
+  PARENT_SHOW_TIME_NOTIFICATION_STATUS: `${V1}/parent/show-time-notification/status`,
 
   PORTAL_STATUS: `${V1}/portal/status`,
   PORTAL_CONTROL: `${V1}/portal/control`,

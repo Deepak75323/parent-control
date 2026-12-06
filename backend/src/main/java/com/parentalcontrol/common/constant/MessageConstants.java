@@ -272,6 +272,12 @@ public final class MessageConstants {
   public static final String SCREEN_SHARING_DISABLED_BY_POLICY =
       "Screen sharing disabled by policy";
 
+  public static final String SHOW_TIME_NOTIFICATION_DISABLED_IN_SETTINGS =
+      "Show time on child is disabled in Settings. Enable it to send time notifications.";
+
+  public static final String SHOW_TIME_NOTIFICATION_PERMISSION_DENIED_ON_CHILD =
+      "Notification permission is not given on the child device.";
+
   public static final String SERVICE_TEMPORARILY_UNAVAILABLE = "Service temporarily unavailable";
 
   public static final String SESSION_DOES_NOT_BELONG_TO_SIGNALING_ROOM =

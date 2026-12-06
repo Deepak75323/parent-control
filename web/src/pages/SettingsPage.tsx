@@ -9,6 +9,7 @@ import {
   portalApi,
   readReceiptsApi,
   sharePresenceApi,
+  showTimeNotificationApi,
   type PortalControl,
 } from '../api/services';
 import {useAuthStore} from '../auth/authStore';
@@ -49,6 +50,8 @@ export function SettingsPage() {
   const [readReceiptsMsg, setReadReceiptsMsg] = useState<string | null>(null);
   const [sharePresenceEnabled, setSharePresenceEnabled] = useState(true);
   const [sharePresenceMsg, setSharePresenceMsg] = useState<string | null>(null);
+  const [showTimeEnabled, setShowTimeEnabled] = useState(true);
+  const [showTimeMsg, setShowTimeMsg] = useState<string | null>(null);
   const [portalControl, setPortalControl] = useState<PortalControl | null>(null);
   const [portalMsg, setPortalMsg] = useState<string | null>(null);
   const [portalPassword, setPortalPassword] = useState('');
@@ -65,13 +68,14 @@ export function SettingsPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [pinRes, deletedPinRes, handleRes, receiptsRes, presenceRes, portalRes] =
+      const [pinRes, deletedPinRes, handleRes, receiptsRes, presenceRes, showTimeRes, portalRes] =
         await Promise.all([
           parentPinApi.status(),
           deletedMessagesPinApi.status(),
           familyHandleApi.status(),
           readReceiptsApi.status(),
           sharePresenceApi.status(),
+          showTimeNotificationApi.status(),
           portalApi.control().catch(() => null),
         ]);
       setPinConfigured(Boolean(pinRes.data.data?.pinConfigured));
@@ -84,6 +88,7 @@ export function SettingsPage() {
       );
       setReadReceiptsEnabled(receiptsRes.data.data?.enabled !== false);
       setSharePresenceEnabled(presenceRes.data.data?.enabled !== false);
+      setShowTimeEnabled(showTimeRes.data.data?.enabled !== false);
       setPortalControl(portalRes?.data.data ?? null);
     } catch {
       setError('Failed to load settings');
@@ -242,6 +247,26 @@ export function SettingsPage() {
       );
     } catch {
       setSharePresenceMsg('Could not update share presence setting');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onToggleShowTime = async () => {
+    const next = !showTimeEnabled;
+    setBusy(true);
+    setShowTimeMsg(null);
+    try {
+      const {data} = await showTimeNotificationApi.setEnabled(next);
+      const enabled = data.data?.enabled !== false;
+      setShowTimeEnabled(enabled);
+      setShowTimeMsg(
+        enabled
+          ? 'Show time on child is on — you can send a time notification from device detail.'
+          : 'Show time on child is off.',
+      );
+    } catch {
+      setShowTimeMsg('Could not update show time setting');
     } finally {
       setBusy(false);
     }
@@ -601,6 +626,24 @@ export function SettingsPage() {
           </button>
         </div>
         {sharePresenceMsg ? <p className="muted">{sharePresenceMsg}</p> : null}
+      </div>
+
+      <div className="card">
+        <h2>Show time on child</h2>
+        <p className="muted">
+          When on, you can push a notification to the child phone that shows its local clock time.
+          The child must also allow notifications for the child app.
+        </p>
+        <div className="btn-row">
+          <button
+            type="button"
+            className={`btn ${showTimeEnabled ? 'primary' : 'ghost'}`}
+            disabled={busy}
+            onClick={() => void onToggleShowTime()}>
+            {showTimeEnabled ? 'Show time: On' : 'Show time: Off'}
+          </button>
+        </div>
+        {showTimeMsg ? <p className="muted">{showTimeMsg}</p> : null}
       </div>
 
       {portalControl?.canControl || portalControl?.canShare ? (

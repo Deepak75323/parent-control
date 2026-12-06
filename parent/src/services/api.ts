@@ -449,15 +449,28 @@ export const deviceApi = {
     parentPin?: string,
     password?: string,
   ) =>
-    api.post<ApiResponse<{id: string; status: string}>>(
-      ApiPaths.deviceCommands(deviceId),
-      {
-        commandType,
-        ...(payload ? {payload} : {}),
-        ...(parentPin ? {parentPin} : {}),
-        ...(password ? {password} : {}),
-      },
-    ),
+    api.post<
+      ApiResponse<{
+        id: string;
+        status: string;
+        errorMessage?: string | null;
+        completedAt?: string | null;
+      }>
+    >(ApiPaths.deviceCommands(deviceId), {
+      commandType,
+      ...(payload ? {payload} : {}),
+      ...(parentPin ? {parentPin} : {}),
+      ...(password ? {password} : {}),
+    }),
+  getCommand: (deviceId: string, commandId: string) =>
+    api.get<
+      ApiResponse<{
+        id: string;
+        status: string;
+        errorMessage?: string | null;
+        completedAt?: string | null;
+      }>
+    >(ApiPaths.deviceCommand(deviceId, commandId)),
   getTamperCode: (deviceId: string) =>
     api.get<
       ApiResponse<{active: boolean; code?: string; expiresAt?: string}>
@@ -725,6 +738,15 @@ export const sharePresenceApi = {
     api.get<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHARE_PRESENCE_STATUS),
   setEnabled: (enabled: boolean) =>
     api.post<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHARE_PRESENCE, {enabled}),
+};
+
+export const showTimeNotificationApi = {
+  status: () =>
+    api.get<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHOW_TIME_NOTIFICATION_STATUS),
+  setEnabled: (enabled: boolean) =>
+    api.post<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHOW_TIME_NOTIFICATION, {
+      enabled,
+    }),
 };
 
 export const signalingApi = {

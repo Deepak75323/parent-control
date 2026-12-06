@@ -23,6 +23,8 @@ export const ApiPaths = {
   device: (deviceId: string) => `${V1}/devices/${deviceId}`,
   deviceWake: (deviceId: string) => `${V1}/devices/${deviceId}/wake`,
   deviceCommands: (deviceId: string) => `${V1}/devices/${deviceId}/commands`,
+  deviceCommand: (deviceId: string, commandId: string) =>
+    `${V1}/devices/${deviceId}/commands/${commandId}`,
   deviceTamperCode: (deviceId: string) => `${V1}/devices/${deviceId}/tamper-code`,
   deviceNotifications: (deviceId: string) => `${V1}/devices/${deviceId}/notifications`,
   deviceLocationHistory: (deviceId: string) => `${V1}/devices/${deviceId}/location-history`,
@@ -69,6 +71,9 @@ export const ApiPaths = {
   PARENT_PIN: `${V1}/parent/pin`,
   PARENT_PIN_VERIFY: `${V1}/parent/pin/verify`,
   PARENT_PIN_STATUS: `${V1}/parent/pin/status`,
+  PARENT_CAMERA_PASSWORD: `${V1}/parent/camera-password`,
+  PARENT_CAMERA_PASSWORD_STATUS: `${V1}/parent/camera-password/status`,
+  PARENT_CAMERA_PASSWORD_VERIFY: `${V1}/parent/camera-password/verify`,
   PARENT_CHILD_LOGIN_PASSWORD: `${V1}/parent/child-login-password`,
   PARENT_CHILD_LOGIN_PASSWORD_STATUS: `${V1}/parent/child-login-password/status`,
   PARENT_FAMILY_HANDLE: `${V1}/parent/family-handle`,
@@ -77,6 +82,8 @@ export const ApiPaths = {
   PARENT_READ_RECEIPTS_STATUS: `${V1}/parent/read-receipts/status`,
   PARENT_SHARE_PRESENCE: `${V1}/parent/share-presence`,
   PARENT_SHARE_PRESENCE_STATUS: `${V1}/parent/share-presence/status`,
+  PARENT_SHOW_TIME_NOTIFICATION: `${V1}/parent/show-time-notification`,
+  PARENT_SHOW_TIME_NOTIFICATION_STATUS: `${V1}/parent/show-time-notification/status`,
   PARENT_ANALYTICS_BATCH: `${V1}/parent/analytics/batch`,
 
   STREAMING: `${V1}/streaming`,
