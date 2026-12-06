@@ -18,7 +18,7 @@ monolith without new infrastructure; revisit when chat needs independent scaling
 | Chat fan-out | Realtime publish runs **after commit** on the dedicated `ChatFanoutExecutor` (bounded, caller-runs on saturation) instead of inside the DB transaction on the request thread. |
 | STOMP | Channel pools now use core == max. Previously core 4 + a 4096/8192 queue meant the pool never grew and stream frames queued ahead of chat events. |
 | Idempotency | `clientMessageId` (unique per sender, partial unique index `V60`) makes retries safe. |
-| Web client | `useChatOutbox`: instant "Sending…", ordered delivery, automatic retry with backoff and on `online`, "Not sent · Retry · Discard" for permanent errors. 15 s request timeout. |
+| Web client | `useChatOutbox`: instant "Sending…", **concurrent** delivery (up to 3 in flight — one stuck send never blocks others), per-item retry with backoff and on `online`, "Not sent · Retry · Discard" for permanent errors. 15 s request timeout. Optimistic plaintext via `displayBody`. |
 
 ## Tuning (env vars)
 `BULKHEAD_ENABLED`, `BULKHEAD_STREAM_MAX`, `BULKHEAD_DEVICE_MAX`, `BULKHEAD_*_WAIT_MS`,

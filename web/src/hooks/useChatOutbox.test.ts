@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {isRetryableSendError} from './useChatOutbox';
+import {isRetryableSendError, MAX_CONCURRENT_SENDS} from './useChatOutbox';
 
 describe('isRetryableSendError', () => {
   it('retries when there is no response (network down / timeout)', () => {
@@ -14,5 +14,12 @@ describe('isRetryableSendError', () => {
     for (const status of [400, 401, 403, 404, 409]) {
       expect(isRetryableSendError({response: {status}})).toBe(false);
     }
+  });
+});
+
+describe('outbox concurrency policy', () => {
+  it('allows several in-flight sends so one stuck message cannot monopolize the queue', () => {
+    expect(MAX_CONCURRENT_SENDS).toBeGreaterThanOrEqual(2);
+    expect(MAX_CONCURRENT_SENDS).toBeLessThanOrEqual(6);
   });
 });

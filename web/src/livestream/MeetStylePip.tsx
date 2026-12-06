@@ -55,9 +55,11 @@ import {
   insertMention,
   splitMessageText,
 } from '../lib/chatMentions';
+import {splitTextWithLinks} from '../lib/chatMessageLinks';
 import type {ChatMemberItem, ChatMessageItem, ChatMessageReplyPreview, ChatRoomSummary} from '../types/api';
 import {useLiveStreamStore} from './liveStreamStore';
 import {pipMediaView} from './pipMediaView';
+import {useChatOutbox} from '../hooks/useChatOutbox';
 import {useRealtimeStore} from '../realtime/realtimeStore';
 
 type Props = {
@@ -217,6 +219,27 @@ export function MeetStylePip({onClose}: Props) {
   const chatTypingByRoom = useRealtimeStore(s => s.chatTypingByRoom);
   const pruneExpiredChatTyping = useRealtimeStore(s => s.pruneExpiredChatTyping);
   const sentPlain = useRef<Record<string, string>>({});
+  const outbox = useChatOutbox<ChatMessageItem | undefined>({
+    send: async item => {
+      const {data} = await chatApi.sendMessage(
+        item.roomId,
+        item.body,
+        item.replyToMessageId,
+        undefined,
+        item.clientId,
+      );
+      return data.data;
+    },
+    onDelivered: (item, saved) => {
+      if (!saved) {
+        return;
+      }
+      if (item.displayBody) {
+        sentPlain.current[saved.id] = item.displayBody;
+      }
+      setMessages(current => mergeChatMessages(current, [saved]));
+    },
+  });
   const unlocked = useSyncExternalStore(subscribeChatViewUnlocked, isChatViewUnlocked, () => false);
   const preferredRoomId = useSyncExternalStore(subscribeChatPipRoom, chatPipRoomId, () => null);
   const showDeletedMessages = useSyncExternalStore(
@@ -508,7 +531,10 @@ export function MeetStylePip({onClose}: Props) {
   async function send(event: FormEvent) {
     event.preventDefault();
     const text = draft.trim();
-    if (!text || !room || sending) {
+    if (!text || !room) {
+      return;
+    }
+    if (editingMessage && sending) {
       return;
     }
     if (editingMessage) {
@@ -537,7 +563,6 @@ export function MeetStylePip({onClose}: Props) {
       }
       return;
     }
-    setSending(true);
     setNotice(null);
     const replyId = replyingTo?.id;
     try {
@@ -546,20 +571,19 @@ export function MeetStylePip({onClose}: Props) {
         setNotice(chatMessageTooLongAfterSealingError(text));
         return;
       }
-      const {data} = await chatApi.sendMessage(room.id, body, replyId);
-      const saved = data.data;
-      if (saved) {
-        sentPlain.current[saved.id] = text;
-        setMessages(current => mergeChatMessages(current, [saved]));
-      }
       setDraft('');
       setEmojiOpen(false);
       stopTypingSignal();
       setReplyingTo(null);
+      outbox.enqueue({
+        roomId: room.id,
+        replyToMessageId: replyId,
+        body,
+        displayBody: text,
+      });
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Could not send');
     } finally {
-      setSending(false);
       focusComposer(composeRef.current);
     }
   }
@@ -1239,7 +1263,7 @@ export function MeetStylePip({onClose}: Props) {
                 )
               ) : null}
               {message.deleted ? null : shown[message.id] ? (
-                <MentionText text={shown[message.id]} members={members} />
+                <MentionText text={shown[message.id]} members={members} linkify={unlocked} />
               ) : message.messageType === 'IMAGE' || message.messageType === 'VIDEO' ? null : (
                 <MentionText text="—" members={members} />
               )}
@@ -1576,7 +1600,7 @@ export function MeetStylePip({onClose}: Props) {
             }
             if (event.key === 'Enter' && !event.shiftKey && mentionChoices.length === 0) {
               event.preventDefault();
-              if (draft.trim() && room && !sending) {
+              if (draft.trim() && room && !(editingMessage && sending)) {
                 void send(event);
               }
               return;
@@ -1638,7 +1662,7 @@ export function MeetStylePip({onClose}: Props) {
           type="submit"
           className="meet-send"
           aria-label="Send"
-          disabled={!room || sending || !draft.trim()}
+          disabled={!room || (Boolean(editingMessage) && sending) || !draft.trim()}
           onMouseDown={event => event.preventDefault()}>
           <SendIcon />
         </button>
@@ -1747,7 +1771,15 @@ function FlipCameraIcon() {
   );
 }
 
-function MentionText({text, members}: {text: string; members: ChatMemberItem[]}) {
+function MentionText({
+  text,
+  members,
+  linkify = false,
+}: {
+  text: string;
+  members: ChatMemberItem[];
+  linkify?: boolean;
+}) {
   const parts = splitMessageText(text, collectMentionTokens(members));
   return (
     <span>
@@ -1755,6 +1787,23 @@ function MentionText({text, members}: {text: string; members: ChatMemberItem[]})
         part.type === 'mention' ? (
           <span key={index} className="meet-mention">
             {part.value}
+          </span>
+        ) : linkify ? (
+          <span key={index}>
+            {splitTextWithLinks(part.value).map((linkPart, linkIndex) =>
+              linkPart.type === 'link' ? (
+                <a
+                  key={`${index}-${linkIndex}`}
+                  className="chat-message-link"
+                  href={linkPart.href}
+                  target="_blank"
+                  rel="noopener noreferrer">
+                  {linkPart.value}
+                </a>
+              ) : (
+                <span key={`${index}-${linkIndex}`}>{linkPart.value}</span>
+              ),
+            )}
           </span>
         ) : (
           <span key={index}>{part.value}</span>

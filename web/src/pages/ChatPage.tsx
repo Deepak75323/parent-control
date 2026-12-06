@@ -903,6 +903,10 @@ export function ChatPage() {
     if (!message.body) {
       return '';
     }
+    // Pending outbox bubbles already carry plaintext displayBody.
+    if (message.id.startsWith('pending:')) {
+      return message.body;
+    }
     if (!chatDecrypted) {
       return lockedChatBodyDisplay(message.body);
     }
@@ -974,7 +978,7 @@ export function ChatPage() {
         senderUserId: ownSenderUserId ?? myUserId ?? '',
         senderLabel: ownDisplayName,
         messageType: 'TEXT' as const,
-        body: item.body,
+        body: item.displayBody ?? item.body,
         ownMessage: true,
         createdAt: item.createdAt,
       }));
@@ -2203,6 +2207,7 @@ export function ChatPage() {
         channelId: selectedChannelId ?? undefined,
         replyToMessageId: replyId,
         body: sealedBody,
+        displayBody: body,
       });
       // Sending advances the read cursor (WhatsApp) — atBottom effect will markRead.
       suppressMarkReadRef.current = false;
@@ -2216,16 +2221,25 @@ export function ChatPage() {
       return;
     }
 
-    setBusy(true);
-    // Clear composer immediately so focus stays usable for the next message.
+    // Media: clear composer immediately and upload in the background so text sends
+    // (outbox) are never blocked by a slow attachment.
     setDraft('');
     stopTypingSignal();
     setReplyingTo(null);
     if (filesToSend.length > 0) {
       clearPendingFiles();
     }
-    try {
-      if (filesToSend.length > 0) {
+    suppressMarkReadRef.current = false;
+    setUnreadDivider(null);
+    lastReadMarkedRef.current = null;
+    setAtBottom(true);
+    window.requestAnimationFrame(() => {
+      composerTextareaRef.current?.focus();
+      messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
+    });
+
+    void (async () => {
+      try {
         const caption = body ? await sealOutgoingBody(body) : undefined;
         if (caption && caption.length > CHAT_MESSAGE_BODY_MAX) {
           setError(chatMessageTooLongAfterSealingError(body));
@@ -2233,69 +2247,47 @@ export function ChatPage() {
           setPendingFiles(filesToSend);
           return;
         }
-        // Each photo/video is its own view-once message (backend: one attachment per message).
-        for (let index = 0; index < filesToSend.length; index += 1) {
-          const file = filesToSend[index]!;
-          try {
-            const {data} = await chatApi.sendMediaMessage(
+        const results = await Promise.allSettled(
+          filesToSend.map((file, index) =>
+            chatApi.sendMediaMessage(
               selectedRoomId,
               file,
               index === 0 ? caption : undefined,
               index === 0 ? replyId : undefined,
               selectedChannelId ?? undefined,
+            ),
+          ),
+        );
+        const failed: File[] = [];
+        results.forEach((result, index) => {
+          if (result.status === 'fulfilled' && result.value.data.data) {
+            const delivered = result.value.data.data;
+            setApiMessages(prev =>
+              prev.some(message => message.id === delivered.id) ? prev : [...prev, delivered],
             );
-            if (data.data) {
-              setApiMessages(prev =>
-                prev.some(message => message.id === data.data!.id) ? prev : [...prev, data.data!],
-              );
-            }
-          } catch {
-            const remaining = filesToSend.slice(index);
-            setPendingFiles(remaining);
-            setError(
-              remaining.length === filesToSend.length
-                ? 'Could not send media'
-                : `Sent ${filesToSend.length - remaining.length} of ${filesToSend.length} — rest failed`,
-            );
-            if (index === 0) {
-              setDraft(body);
-            }
             return;
           }
-        }
-      } else {
-        const sealedBody = await sealOutgoingBody(body);
-        if (sealedBody.length > CHAT_MESSAGE_BODY_MAX) {
-          setError(chatMessageTooLongAfterSealingError(body));
-          setDraft(body);
-          return;
-        }
-        const {data} = await chatApi.sendMessage(
-          selectedRoomId,
-          sealedBody,
-          replyId,
-          selectedChannelId ?? undefined,
-        );
-        if (data.data) {
-          setApiMessages(prev =>
-            prev.some(message => message.id === data.data!.id) ? prev : [...prev, data.data!],
+          failed.push(filesToSend[index]!);
+        });
+        if (failed.length > 0) {
+          setPendingFiles(failed);
+          setError(
+            failed.length === filesToSend.length
+              ? 'Could not send media'
+              : `Sent ${filesToSend.length - failed.length} of ${filesToSend.length} — rest failed`,
           );
+          if (failed.length === filesToSend.length && body) {
+            setDraft(body);
+          }
+        }
+      } catch {
+        setError('Could not send media');
+        setPendingFiles(filesToSend);
+        if (body) {
+          setDraft(body);
         }
       }
-      // Sending advances the read cursor (WhatsApp) — atBottom effect will markRead.
-      suppressMarkReadRef.current = false;
-      setUnreadDivider(null);
-      lastReadMarkedRef.current = null;
-      setAtBottom(true);
-    } catch {
-      setError('Could not send message');
-      setDraft(body);
-    } finally {
-      setBusy(false);
-      window.requestAnimationFrame(() => {
-        composerTextareaRef.current?.focus();
-      });
-    }
+    })();
   }
 
   function canDeleteMessage(_message: ChatMessageItem): boolean {
@@ -2678,6 +2670,7 @@ export function ChatPage() {
             text={shown.body}
             mentionTokens={mentionTokens}
             edited={Boolean(shown.editedAt)}
+            linkify={chatDecrypted}
           />
         ) : null}
         {!isMedia && !shown.body ? <p className="chat-message-body muted">—</p> : null}
