@@ -1,11 +1,14 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import {createPortal} from 'react-dom';
 import {chatApi, monitoringApi} from '../../api/services';
 import {
   isPolitePeer,
@@ -25,10 +28,20 @@ import {
   localMediaConstraints,
 } from '../../lib/chatCallMedia';
 import {
+  assignSrcObject,
+  peerAudioOnlyIdentityKey,
+  peerVideoOnlyIdentityKey,
+  shouldShowPeerVideoPlaceholder,
+  syncAudioOnlyStream,
+  syncVideoOnlyStream,
+} from '../../lib/chatCallPeerVideo';
+import {postLeaveCallKeepalive} from '../../lib/chatCallLeaveKeepalive';
+import {
   isScreenShareSupported,
   replaceOutgoingVideoTrack,
   swapLocalVideoTrack,
 } from '../../lib/chatCallScreenShare';
+import {useAuthStore} from '../../auth/authStore';
 import {useChatCallSessionStore} from '../../realtime/chatCallSessionStore';
 import {useRealtimeStore} from '../../realtime/realtimeStore';
 import type {ChatCallItem, ChatMemberItem} from '../../types/api';
@@ -208,8 +221,9 @@ export function ChatCallOverlay({
   pipOnly = false,
 }: Props) {
   const localVideoRef = useRef<HTMLVideoElement>(null);
-  const pipLocalVideoRef = useRef<HTMLVideoElement>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  /** Video-only clone — mute/deafen must not touch the stream bound to <video>. */
+  const localPreviewStreamRef = useRef<MediaStream | null>(null);
   const cameraTrackRef = useRef<MediaStreamTrack | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
   const leftRef = useRef(false);
@@ -245,6 +259,22 @@ export function ChatCallOverlay({
   const [pipResizing, setPipResizing] = useState(false);
   const dragRef = useRef<{ox: number; oy: number; right: number; bottom: number} | null>(null);
   const resizeRef = useRef<PipResizeState | null>(null);
+  const livePipGeomRef = useRef<{
+    width: number;
+    bodyHeight: number;
+    right: number;
+    bottom: number;
+  } | null>(null);
+  /** Host slots — the portal *root* is moved between these so <video> never remounts. */
+  const [workspaceStageEl, setWorkspaceStageEl] = useState<HTMLDivElement | null>(null);
+  const [dockStageEl, setDockStageEl] = useState<HTMLDivElement | null>(null);
+  const [pipStageEl, setPipStageEl] = useState<HTMLDivElement | null>(null);
+  const stagePortalRootRef = useRef<HTMLDivElement | null>(null);
+  if (stagePortalRootRef.current == null && typeof document !== 'undefined') {
+    const root = document.createElement('div');
+    root.className = 'chat-call-stage-portal-root';
+    stagePortalRootRef.current = root;
+  }
   const chatCallEvent = useRealtimeStore(s => s.chatCallEvent);
   const chatCallEpoch = useRealtimeStore(s => s.chatCallEpoch);
   const callId = call.id;
@@ -433,12 +463,15 @@ export function ChatCallOverlay({
         }
       }
       if (track.kind === 'audio') {
-        track.enabled = !deafenedRef.current;
+        // Deafen is applied on the <audio> element (muted). Do not flip
+        // track.enabled here on every toggle — that fires mute events and
+        // used to blank the peer <video> when the full stream was bound.
+        track.enabled = true;
       }
       const refresh = () =>
         upsertPeerTile(id, label, entry.remoteStream, pc.connectionState);
-      track.addEventListener('unmute', refresh);
-      track.addEventListener('mute', refresh);
+      // mute/unmute flicker during packet loss — PeerVideo handles UI locally.
+      // Only refresh React state when a track actually ends (or is added above).
       track.addEventListener('ended', refresh);
       refresh();
     };
@@ -543,6 +576,7 @@ export function ChatCallOverlay({
     cameraTrackRef.current = null;
     localStreamRef.current?.getTracks().forEach(t => t.stop());
     localStreamRef.current = null;
+    localPreviewStreamRef.current = null;
     setSharingScreen(false);
   }
 
@@ -558,11 +592,40 @@ export function ChatCallOverlay({
     }
   }
 
+  /** Hard reload / tab close aborts axios — keepalive fetch survives unload. */
+  function leaveOnUnload() {
+    if (leftRef.current) {
+      return;
+    }
+    leftRef.current = true;
+    postLeaveCallKeepalive({
+      roomId,
+      callId,
+      accessToken: useAuthStore.getState().accessToken,
+    });
+  }
+
   function attachLocalPreview(el: HTMLVideoElement | null) {
-    if (el && localStreamRef.current) {
-      el.srcObject = localStreamRef.current;
+    if (!el) {
+      return;
+    }
+    // Never bind the full local stream (includes mic) — toggling track.enabled
+    // on audio blanks <video> in Chromium.
+    const preview = syncVideoOnlyStream(
+      localStreamRef.current,
+      localPreviewStreamRef.current,
+    );
+    localPreviewStreamRef.current = preview;
+    if (assignSrcObject(el, preview) && preview) {
+      el.muted = true;
+      void el.play().catch(() => undefined);
     }
   }
+
+  const bindLocalVideoRef = useCallback((el: HTMLVideoElement | null) => {
+    localVideoRef.current = el;
+    attachLocalPreview(el);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -595,7 +658,6 @@ export function ChatCallOverlay({
           track.enabled = session.camOn && !audioOnly;
         });
         attachLocalPreview(localVideoRef.current);
-        attachLocalPreview(pipLocalVideoRef.current);
         // Attach (or re-attach) local tracks to every peer — covers CALL_JOINED races.
         for (const peer of peersRef.current.values()) {
           attachLocalTracks(peer.pc);
@@ -614,7 +676,7 @@ export function ChatCallOverlay({
     })();
 
     const onPageHide = () => {
-      void leaveOnServer();
+      leaveOnUnload();
       cleanupMediaOnly();
     };
     window.addEventListener('pagehide', onPageHide);
@@ -629,8 +691,7 @@ export function ChatCallOverlay({
 
   useEffect(() => {
     attachLocalPreview(localVideoRef.current);
-    attachLocalPreview(pipLocalVideoRef.current);
-  }, [minimized, camOn, sharingScreen]);
+  }, [camOn, sharingScreen]);
 
   // Keep peer tiles aligned with server active participants (drops ghosts / self).
   useEffect(() => {
@@ -739,18 +800,11 @@ export function ChatCallOverlay({
     }
   }
 
-  function applyRemoteAudioEnabled(enabled: boolean) {
-    for (const peer of peersRef.current.values()) {
-      peer.remoteStream.getAudioTracks().forEach(track => {
-        track.enabled = enabled;
-      });
-    }
-  }
-
   // Keep media tracks in sync with Discord-style sidebar / toolbar controls.
+  // Remote deafen is audio.muted in PeerVideo — do not mutate remote track.enabled
+  // (that blanked <video> when the mixed stream was bound).
   useEffect(() => {
     deafenedRef.current = deafened;
-    applyRemoteAudioEnabled(!deafened);
     localStreamRef.current?.getAudioTracks().forEach(track => {
       track.enabled = micOn && !deafened;
     });
@@ -794,10 +848,26 @@ export function ChatCallOverlay({
         event.clientY - state.startY,
         state,
       );
-      setPipSize({width: next.width, bodyHeight: next.bodyHeight});
-      setPipPos({right: next.right, bottom: next.bottom});
+      livePipGeomRef.current = next;
+      // Apply geometry directly during drag — React setState every move was
+      // re-rendering the stage and contributing to video blink on resize.
+      const pip = pipRef.current;
+      if (pip) {
+        pip.style.width = `${Math.min(next.width, window.innerWidth - 16)}px`;
+        pip.style.right = `${next.right}px`;
+        pip.style.bottom = `${next.bottom}px`;
+      }
+      if (pipStageEl) {
+        pipStageEl.style.height = `${next.bodyHeight}px`;
+      }
     };
     const onEnd = () => {
+      const live = livePipGeomRef.current;
+      if (live) {
+        setPipSize({width: live.width, bodyHeight: live.bodyHeight});
+        setPipPos({right: live.right, bottom: live.bottom});
+      }
+      livePipGeomRef.current = null;
       resizeRef.current = null;
       setPipResizing(false);
     };
@@ -809,7 +879,7 @@ export function ChatCallOverlay({
       window.removeEventListener('pointerup', onEnd);
       window.removeEventListener('pointercancel', onEnd);
     };
-  }, [pipResizing]);
+  }, [pipResizing, pipStageEl]);
 
   async function stopScreenShare(opts?: {restoreCamera?: boolean}) {
     const restoreCamera = opts?.restoreCamera ?? true;
@@ -836,7 +906,6 @@ export function ChatCallOverlay({
     }
     setSharingScreen(false);
     attachLocalPreview(localVideoRef.current);
-    attachLocalPreview(pipLocalVideoRef.current);
   }
 
   async function startScreenShare() {
@@ -874,7 +943,6 @@ export function ChatCallOverlay({
       }
       setSharingScreen(true);
       attachLocalPreview(localVideoRef.current);
-      attachLocalPreview(pipLocalVideoRef.current);
 
       screenTrack.addEventListener('ended', () => {
         void stopScreenShare({restoreCamera: true});
@@ -984,25 +1052,25 @@ export function ChatCallOverlay({
     </div>
   );
 
+  const localPreviewVisible = camOn || sharingScreen;
   const stage = (
     <div className={gridClass}>
       <div className="chat-call-tile chat-call-tile--local">
-        {camOn || sharingScreen ? (
-          <video
-            ref={el => {
-              localVideoRef.current = el;
-              attachLocalPreview(el);
-            }}
-            className={sharingScreen ? undefined : 'chat-call-video--mirror'}
-            autoPlay
-            playsInline
-            muted
-          />
-        ) : (
+        {/* Keep <video> mounted — swapping to avatar on cam-off remounts and blinks. */}
+        <video
+          ref={bindLocalVideoRef}
+          className={`${sharingScreen ? '' : 'chat-call-video--mirror'}${
+            localPreviewVisible ? '' : ' chat-call-video--hidden'
+          }`}
+          autoPlay
+          playsInline
+          muted
+        />
+        {!localPreviewVisible ? (
           <div className="chat-call-avatar" aria-hidden>
             You
           </div>
-        )}
+        ) : null}
         <span className="chat-call-tile-label">
           You{!micOn ? ' · Muted' : ''}
           {deafened ? ' · Deafened' : ''}
@@ -1021,12 +1089,99 @@ export function ChatCallOverlay({
     </div>
   );
 
-  // Collapsed: connected bar above chat + floating PiP (browse text/DMs while staying in call).
-  if (minimized) {
-    const primaryPeer = peerTiles[0] ?? null;
-    return (
-      <>
-        {pipOnly ? null : (
+  // One stable portal root moved between hosts — switching createPortal()
+  // targets remounts children and blinks every <video>.
+  useLayoutEffect(() => {
+    const root = stagePortalRootRef.current;
+    const host = minimized
+      ? pipStageEl
+      : layout === 'dock'
+        ? dockStageEl
+        : workspaceStageEl;
+    if (!root || !host) {
+      return;
+    }
+    if (root.parentElement !== host) {
+      host.appendChild(root);
+    }
+  }, [minimized, layout, pipStageEl, dockStageEl, workspaceStageEl]);
+
+  useEffect(() => {
+    return () => {
+      stagePortalRootRef.current?.remove();
+    };
+  }, []);
+
+  const stagePortalRoot = stagePortalRootRef.current;
+  const stagePortal = stagePortalRoot ? createPortal(stage, stagePortalRoot) : null;
+
+  // Keep every stage host mounted (hidden when inactive) so minimize / layout
+  // switches move the portal root without remounting <video> elements.
+  return (
+    <>
+      {stagePortal}
+
+      <section
+        className="chat-call-dock"
+        aria-label="Video call"
+        hidden={minimized || layout !== 'dock'}
+        style={minimized || layout !== 'dock' ? {display: 'none'} : undefined}>
+        <header className="chat-call-dock-header">
+          <div className="chat-call-header-status">
+            <span className="chat-call-header-dot" aria-hidden />
+            <span>{audioOnly && !camOn ? 'Voice Connected' : 'Video Connected'}</span>
+            {channelName || roomName ? (
+              <span className="chat-call-dock-room muted">{channelName || roomName}</span>
+            ) : null}
+          </div>
+          <span className="chat-call-header-count">{tileCount} in call</span>
+        </header>
+        <div className="chat-call-dock-stage" ref={setDockStageEl} />
+        {toolbar}
+      </section>
+
+      <section
+        className="chat-call-workspace"
+        aria-label="Voice channel call"
+        hidden={minimized || layout === 'dock'}
+        style={minimized || layout === 'dock' ? {display: 'none'} : undefined}>
+        <header className="chat-call-workspace-header">
+          <div className="chat-call-workspace-title">
+            <span className="chat-call-workspace-icon" aria-hidden>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z" />
+              </svg>
+            </span>
+            <div>
+              <h2>{channelName || roomName || 'Voice channel'}</h2>
+              {roomName && channelName ? (
+                <p className="muted tiny">{roomName}</p>
+              ) : (
+                <p className="muted tiny">
+                  {audioOnly && !camOn ? 'Voice connected' : 'Video connected'}
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="chat-call-workspace-meta">
+            <span className="chat-call-header-dot" aria-hidden />
+            <span>{tileCount} in call</span>
+            <button
+              type="button"
+              className="chat-call-minimize-header-btn"
+              disabled={busy}
+              onClick={() => setMinimized(true)}
+              title="Shrink call so you can browse notes while staying connected">
+              <IconMinimize />
+              Minimize
+            </button>
+          </div>
+        </header>
+        <div className="chat-call-workspace-stage" ref={setWorkspaceStageEl} />
+        {toolbar}
+      </section>
+
+      {!minimized || pipOnly ? null : (
         <div className="chat-call-connected-bar" role="status" aria-label="In call">
           <button
             type="button"
@@ -1092,216 +1247,126 @@ export function ChatCallOverlay({
             </CallIconButton>
           </div>
         </div>
-        )}
+      )}
 
-        <div
-          ref={pipRef}
-          className={`chat-call-pip${pipResizing ? ' resizing' : ''}`}
-          style={{
+      <div
+        ref={pipRef}
+        className={`chat-call-pip${pipResizing ? ' resizing' : ''}`}
+        hidden={!minimized}
+        style={{
+          display: minimized ? undefined : 'none',
+          right: pipPos.right,
+          bottom: pipPos.bottom,
+          width: Math.min(pipSize.width, window.innerWidth - 16),
+        }}
+        onPointerDown={event => {
+          if ((event.target as HTMLElement).closest('button, .chat-call-pip-resize')) {
+            return;
+          }
+          const el = pipRef.current;
+          if (!el) {
+            return;
+          }
+          dragRef.current = {
+            ox: event.clientX,
+            oy: event.clientY,
             right: pipPos.right,
             bottom: pipPos.bottom,
-            width: Math.min(pipSize.width, window.innerWidth - 16),
-          }}
-          onPointerDown={event => {
-            if ((event.target as HTMLElement).closest('button, .chat-call-pip-resize')) {
-              return;
-            }
-            const el = pipRef.current;
-            if (!el) {
-              return;
-            }
-            dragRef.current = {
-              ox: event.clientX,
-              oy: event.clientY,
-              right: pipPos.right,
-              bottom: pipPos.bottom,
-            };
-            el.setPointerCapture(event.pointerId);
-          }}
-          onPointerMove={event => {
-            const drag = dragRef.current;
-            if (!drag || resizeRef.current) {
-              return;
-            }
-            const dx = event.clientX - drag.ox;
-            const dy = event.clientY - drag.oy;
-            setPipPos({
-              right: Math.max(8, drag.right - dx),
-              bottom: Math.max(8, drag.bottom - dy),
-            });
-          }}
-          onPointerUp={() => {
-            dragRef.current = null;
-          }}
-          onPointerCancel={() => {
-            dragRef.current = null;
-          }}
-          role="dialog"
-          aria-label="Floating call preview">
-          <div className="chat-call-pip-header">
-            <span>
-              {channelName || roomName || 'In call'} · {tileCount}
-            </span>
-            <button
-              type="button"
-              className="chat-call-pip-expand"
-              onClick={() => setMinimized(false)}>
-              Expand
-            </button>
-          </div>
-          <div className="chat-call-pip-body" style={{height: pipSize.bodyHeight}}>
-            {primaryPeer ? (
-              <PeerVideo
-                label={primaryPeer.label}
-                stream={primaryPeer.stream}
-                connectionState={primaryPeer.connectionState}
-                audioMuted={deafened}
-                compact
-              />
-            ) : (
-              <div className="chat-call-tile chat-call-tile--local chat-call-tile--compact">
-                {camOn || sharingScreen ? (
-                  <video
-                    ref={el => {
-                      pipLocalVideoRef.current = el;
-                      attachLocalPreview(el);
-                    }}
-                    autoPlay
-                    muted
-                    playsInline
-                    className={
-                      sharingScreen
-                        ? 'chat-call-video'
-                        : 'chat-call-video chat-call-video--mirror'
-                    }
-                  />
-                ) : (
-                  <div className="chat-call-avatar" aria-hidden>
-                    You
-                  </div>
-                )}
-                <span className="chat-call-tile-label">
-                  You{sharingScreen ? ' · Screen' : ''}
-                </span>
-              </div>
-            )}
-          </div>
-          <div className="chat-call-pip-toolbar" role="toolbar" aria-label="Floating call controls">
-            <CallIconButton
-              label={micOn ? 'Mute' : 'Unmute'}
-              off={!micOn}
-              compact
-              disabled={busy}
-              onClick={toggleMic}>
-              {micOn ? <IconMic /> : <IconMicOff />}
-            </CallIconButton>
-            <CallIconButton
-              label={camOn ? 'Camera off' : 'Camera on'}
-              off={!camOn}
-              compact
-              disabled={busy || sharingScreen}
-              onClick={toggleCam}>
-              {camOn ? <IconCam /> : <IconCamOff />}
-            </CallIconButton>
-            <CallIconButton
-              label={sharingScreen ? 'Stop sharing' : 'Share screen'}
-              off={sharingScreen}
-              compact
-              disabled={busy}
-              onClick={toggleScreenShare}>
-              <IconScreenShare />
-            </CallIconButton>
-            <CallIconButton
-              label="Leave call"
-              danger
-              compact
-              disabled={busy}
-              onClick={() => void leave()}>
-              <IconLeave />
-            </CallIconButton>
-          </div>
-          <ChatCallPipResizeHandles
-            onResizeStart={edge => event => {
-              if (event.button !== 0) {
-                return;
-              }
-              event.stopPropagation();
-              event.preventDefault();
-              (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-              resizeRef.current = {
-                startX: event.clientX,
-                startY: event.clientY,
-                originRight: pipPos.right,
-                originBottom: pipPos.bottom,
-                originWidth: pipSize.width,
-                originBodyHeight: pipSize.bodyHeight,
-                edge,
-              };
-              setPipResizing(true);
-            }}
-          />
-        </div>
-      </>
-    );
-  }
-
-  if (layout === 'dock') {
-    return (
-      <section className="chat-call-dock" aria-label="Video call">
-        <header className="chat-call-dock-header">
-          <div className="chat-call-header-status">
-            <span className="chat-call-header-dot" aria-hidden />
-            <span>{audioOnly && !camOn ? 'Voice Connected' : 'Video Connected'}</span>
-            {channelName || roomName ? (
-              <span className="chat-call-dock-room muted">{channelName || roomName}</span>
-            ) : null}
-          </div>
-          <span className="chat-call-header-count">{tileCount} in call</span>
-        </header>
-        <div className="chat-call-dock-stage">{stage}</div>
-        {toolbar}
-      </section>
-    );
-  }
-
-  // Dedicated main-content video workspace.
-  return (
-    <section className="chat-call-workspace" aria-label="Voice channel call">
-      <header className="chat-call-workspace-header">
-        <div className="chat-call-workspace-title">
-          <span className="chat-call-workspace-icon" aria-hidden>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z" />
-            </svg>
+          };
+          el.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={event => {
+          const drag = dragRef.current;
+          if (!drag || resizeRef.current) {
+            return;
+          }
+          const dx = event.clientX - drag.ox;
+          const dy = event.clientY - drag.oy;
+          setPipPos({
+            right: Math.max(8, drag.right - dx),
+            bottom: Math.max(8, drag.bottom - dy),
+          });
+        }}
+        onPointerUp={() => {
+          dragRef.current = null;
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+        }}
+        role="dialog"
+        aria-label="Floating call preview">
+        <div className="chat-call-pip-header">
+          <span>
+            {channelName || roomName || 'In call'} · {tileCount}
           </span>
-          <div>
-            <h2>{channelName || roomName || 'Voice channel'}</h2>
-            {roomName && channelName ? (
-              <p className="muted tiny">{roomName}</p>
-            ) : (
-              <p className="muted tiny">
-                {audioOnly && !camOn ? 'Voice connected' : 'Video connected'}
-              </p>
-            )}
-          </div>
-        </div>
-        <div className="chat-call-workspace-meta">
-          <span className="chat-call-header-dot" aria-hidden />
-          <span>{tileCount} in call</span>
           <button
             type="button"
-            className="chat-call-minimize-header-btn"
-            disabled={busy}
-            onClick={() => setMinimized(true)}
-            title="Shrink call so you can browse notes while staying connected">
-            <IconMinimize />
-            Minimize
+            className="chat-call-pip-expand"
+            onClick={() => setMinimized(false)}>
+            Expand
           </button>
         </div>
-      </header>
-      <div className="chat-call-workspace-stage">{stage}</div>
-      {toolbar}
-    </section>
+        <div
+          className="chat-call-pip-body chat-call-pip-body--stage-host"
+          style={{height: pipSize.bodyHeight}}
+          ref={setPipStageEl}
+        />
+        <div className="chat-call-pip-toolbar" role="toolbar" aria-label="Floating call controls">
+          <CallIconButton
+            label={micOn ? 'Mute' : 'Unmute'}
+            off={!micOn}
+            compact
+            disabled={busy}
+            onClick={toggleMic}>
+            {micOn ? <IconMic /> : <IconMicOff />}
+          </CallIconButton>
+          <CallIconButton
+            label={camOn ? 'Camera off' : 'Camera on'}
+            off={!camOn}
+            compact
+            disabled={busy || sharingScreen}
+            onClick={toggleCam}>
+            {camOn ? <IconCam /> : <IconCamOff />}
+          </CallIconButton>
+          <CallIconButton
+            label={sharingScreen ? 'Stop sharing' : 'Share screen'}
+            off={sharingScreen}
+            compact
+            disabled={busy}
+            onClick={toggleScreenShare}>
+            <IconScreenShare />
+          </CallIconButton>
+          <CallIconButton
+            label="Leave call"
+            danger
+            compact
+            disabled={busy}
+            onClick={() => void leave()}>
+            <IconLeave />
+          </CallIconButton>
+        </div>
+        <ChatCallPipResizeHandles
+          onResizeStart={edge => event => {
+            if (event.button !== 0) {
+              return;
+            }
+            event.stopPropagation();
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+            resizeRef.current = {
+              startX: event.clientX,
+              startY: event.clientY,
+              originRight: pipPos.right,
+              originBottom: pipPos.bottom,
+              originWidth: pipSize.width,
+              originBodyHeight: pipSize.bodyHeight,
+              edge,
+            };
+            setPipResizing(true);
+          }}
+        />
+      </div>
+    </>
   );
 }
 
@@ -1486,16 +1551,15 @@ function PeerVideo({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const videoOnlyRef = useRef<MediaStream | null>(null);
+  const audioOnlyRef = useRef<MediaStream | null>(null);
   // Track mute/unmute does not change React props — bump this so the tile re-renders.
   const [mediaEpoch, setMediaEpoch] = useState(0);
   const [hasFrame, setHasFrame] = useState(false);
   const [stalled, setStalled] = useState(false);
-  const trackKey = stream
-    ? stream
-        .getTracks()
-        .map(t => `${t.id}:${t.kind}:${t.readyState}:${t.enabled}`)
-        .join('|')
-    : '';
+  // Video identity only — audio mute/deafen must never rebind <video>.
+  const videoIdentityKey = peerVideoOnlyIdentityKey(stream);
+  const audioIdentityKey = peerAudioOnlyIdentityKey(stream);
   const initials = label
     .split(/\s+/)
     .filter(Boolean)
@@ -1506,48 +1570,29 @@ function PeerVideo({
   useEffect(() => {
     setHasFrame(false);
     setStalled(false);
-  }, [trackKey]);
+  }, [videoIdentityKey]);
 
   useEffect(() => {
     const video = videoRef.current;
-    const audio = audioRef.current;
-    if (!stream) {
-      if (video) {
-        video.srcObject = null;
-      }
-      if (audio) {
-        audio.srcObject = null;
-      }
+    const videoOnly = syncVideoOnlyStream(stream, videoOnlyRef.current);
+    videoOnlyRef.current = videoOnly;
+
+    if (!stream || !videoOnly || videoOnly.getVideoTracks().length === 0) {
+      assignSrcObject(video, null);
       return;
     }
 
     // Video must stay muted so browsers allow autoplay; otherwise the tile stays black.
-    if (video) {
-      video.srcObject = stream;
+    if (assignSrcObject(video, videoOnly) && video) {
       video.muted = true;
-      void video.play().catch(() => {
-        /* gesture may still be required in rare cases */
-      });
-    }
-
-    // Play remote audio on a separate element so we can hear without blocking video.
-    if (audio) {
-      const audioOnly = new MediaStream(stream.getAudioTracks());
-      audio.srcObject = audioOnly.getAudioTracks().length > 0 ? audioOnly : null;
-      audio.muted = audioMuted;
-      if (!audioMuted && audioOnly.getAudioTracks().length > 0) {
-        void audio.play().catch(() => {
-          /* may need a user gesture once */
-        });
-      }
+      void video.play().catch(() => undefined);
+    } else if (video) {
+      video.muted = true;
     }
 
     const bump = () => setMediaEpoch(n => n + 1);
     const tryPlay = () => {
       void video?.play().catch(() => undefined);
-      if (!audioMuted) {
-        void audio?.play().catch(() => undefined);
-      }
       bump();
     };
     const onEnded = () => bump();
@@ -1556,7 +1601,8 @@ function PeerVideo({
         setHasFrame(true);
       }
     };
-    stream.getTracks().forEach(track => {
+    // Only video tracks — audio mute events must not drive video UI.
+    stream.getVideoTracks().forEach(track => {
       track.addEventListener('unmute', tryPlay);
       track.addEventListener('mute', bump);
       track.addEventListener('ended', onEnded);
@@ -1564,22 +1610,40 @@ function PeerVideo({
     video?.addEventListener('loadeddata', checkFrame);
     video?.addEventListener('resize', checkFrame);
     const framePoll = window.setInterval(checkFrame, 400);
-    // Do not wait forever — surface a clear stall after ~20s.
     const stallTimer = window.setTimeout(() => setStalled(true), 20_000);
     return () => {
       window.clearInterval(framePoll);
       window.clearTimeout(stallTimer);
       video?.removeEventListener('loadeddata', checkFrame);
       video?.removeEventListener('resize', checkFrame);
-      stream.getTracks().forEach(track => {
+      stream.getVideoTracks().forEach(track => {
         track.removeEventListener('unmute', tryPlay);
         track.removeEventListener('mute', bump);
         track.removeEventListener('ended', onEnded);
       });
     };
-  }, [stream, trackKey, audioMuted]);
+  }, [stream, videoIdentityKey]);
 
-  // mediaEpoch forces re-evaluation after mute/unmute/ended.
+  // Deafen only toggles audio.muted — never touch video srcObject.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) {
+      return;
+    }
+    const audioOnly = syncAudioOnlyStream(stream, audioOnlyRef.current);
+    audioOnlyRef.current = audioOnly;
+    if (!audioOnly) {
+      assignSrcObject(audio, null);
+      return;
+    }
+    assignSrcObject(audio, audioOnly);
+    audio.muted = audioMuted;
+    if (!audioMuted) {
+      void audio.play().catch(() => undefined);
+    }
+  }, [stream, audioIdentityKey, audioMuted]);
+
+  // mediaEpoch forces re-evaluation after video mute/unmute/ended.
   void mediaEpoch;
   const videoTracks = stream?.getVideoTracks() ?? [];
   const hasEnabledVideo = videoTracks.some(t => t.readyState === 'live' && t.enabled);
@@ -1599,25 +1663,26 @@ function PeerVideo({
           : stalled
             ? 'Video not connecting — leave and rejoin'
             : 'Waiting for video…';
-  const showPlaceholder = !hasFrame || Boolean(waitingHint);
+  const showPlaceholder = shouldShowPeerVideoPlaceholder({
+    hasStream: Boolean(stream),
+    cameraOff,
+    hasFrame,
+  });
 
   return (
     <div
       className={`chat-call-tile ${stream && hasEnabledVideo && hasFrame ? '' : 'chat-call-tile--waiting'}${
         compact ? ' chat-call-tile--compact' : ''
       }`}>
-      {stream ? (
-        <>
-          <video
-            ref={videoRef}
-            autoPlay
-            playsInline
-            muted
-            className={hasFrame ? undefined : 'chat-call-video--hidden'}
-          />
-          <audio ref={audioRef} autoPlay />
-        </>
-      ) : null}
+      {/* Keep media elements mounted — conditional mount remounts and blinks. */}
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted
+        className={hasFrame && !cameraOff ? undefined : 'chat-call-video--hidden'}
+      />
+      <audio ref={audioRef} autoPlay />
       {showPlaceholder ? (
         <div className="chat-call-avatar" aria-hidden>
           {initials || '?'}
