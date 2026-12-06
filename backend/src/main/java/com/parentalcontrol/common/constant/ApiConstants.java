@@ -20,6 +20,7 @@ public final class ApiConstants {
   public static final String AUTH_LOGOUT = AUTH + "/logout";
   public static final String AUTH_FORGOT_PASSWORD = AUTH + "/forgot-password";
   public static final String AUTH_RESET_PASSWORD = AUTH + "/reset-password";
+  public static final String AUTH_CHANGE_PASSWORD = AUTH + "/change-password";
   public static final String AUTH_VERIFY_EMAIL = AUTH + "/verify-email";
   public static final String AUTH_ACCOUNT = AUTH + "/account";
 
@@ -101,6 +102,8 @@ public final class ApiConstants {
   public static final String PARENT_FAMILY_HANDLE = PARENT + "/family-handle";
   public static final String PARENT_READ_RECEIPTS = PARENT + "/read-receipts";
   public static final String PARENT_SHARE_PRESENCE = PARENT + "/share-presence";
+  public static final String PARENT_SHOW_TIME_NOTIFICATION =
+      PARENT + "/show-time-notification";
   public static final String PARENT_FRIENDS = PARENT + "/friends";
   public static final String PARENT_ANALYTICS = PARENT + "/analytics";
   public static final String PARENT_ANALYTICS_ANT = PARENT_ANALYTICS + "/**";
@@ -116,6 +119,10 @@ public final class ApiConstants {
   public static final String ADMIN_ANT = ADMIN + "/**";
   public static final String ADMIN_CERTIFICATION = ADMIN + "/certification";
   public static final String ADMIN_CHAOS = ADMIN + "/chaos";
+
+  public static final String PORTAL = API_V1 + "/portal";
+  public static final String PORTAL_STATUS = PORTAL + "/status";
+  public static final String PORTAL_ANT = PORTAL + "/**";
 
   // ── Legacy / alternate prefixes (documented contract) ─────────────────
   public static final String STREAMING = API_V1 + "/streaming";
@@ -155,6 +162,7 @@ public final class ApiConstants {
     DEVICE_PAIR,
     ONBOARDING_ANT,
     BILLING_WEBHOOKS_ANT,
+    PORTAL_STATUS,
     // P2-02: Swagger / OpenAPI are NOT public — require ROLE_ADMIN (see SecurityConfig).
     ACTUATOR_HEALTH,
     ACTUATOR_HEALTH_ANT,

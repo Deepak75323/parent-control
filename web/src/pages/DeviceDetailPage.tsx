@@ -1,10 +1,15 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {deviceApi, monitoringApi} from '../api/services';
+import {deviceApi, monitoringApi, showTimeNotificationApi} from '../api/services';
 import {AppIcon} from '../components/AppIcon';
 import {LiveStreamPanel} from '../components/LiveStreamPanel';
 import {appDisplayName} from '../lib/appDisplayName';
 import {deviceInitials, isDevicePresentOnline} from '../lib/devicePresence';
+import {
+  showTimeCommandUserMessage,
+  waitForDeviceCommand,
+} from '../lib/waitForDeviceCommand';
+import {isAxiosError} from 'axios';
 import type {
   DeviceSummary,
   InstalledAppItem,
@@ -43,6 +48,7 @@ export function DeviceDetailPage() {
   const [syncingIcons, setSyncingIcons] = useState(false);
   const [timeNotifBusy, setTimeNotifBusy] = useState(false);
   const [timeNotifNotice, setTimeNotifNotice] = useState<string | null>(null);
+  const [showTimeEnabled, setShowTimeEnabled] = useState(true);
   const live = useRealtimeStore(s => s.deviceStatuses[deviceId]);
   const liveNotifs = useRealtimeStore(s => s.liveNotifications);
   const liveLoc = useRealtimeStore(s => s.liveLocations[deviceId]);
@@ -171,6 +177,13 @@ export function DeviceDetailPage() {
     [apps],
   );
 
+  useEffect(() => {
+    void showTimeNotificationApi
+      .status()
+      .then(res => setShowTimeEnabled(Boolean(res.data.data?.enabled)))
+      .catch(() => setShowTimeEnabled(true));
+  }, []);
+
   const sendShowTimeNotification = async () => {
     if (!deviceId || timeNotifBusy) {
       return;
@@ -178,10 +191,38 @@ export function DeviceDetailPage() {
     setTimeNotifBusy(true);
     setTimeNotifNotice(null);
     try {
-      await deviceApi.sendCommand(deviceId, 'SHOW_TIME_NOTIFICATION');
-      setTimeNotifNotice('Time notification sent to the child phone.');
-    } catch {
-      setTimeNotifNotice('Could not send time notification. Check that the child is online.');
+      const sent = await deviceApi.sendCommand(deviceId, 'SHOW_TIME_NOTIFICATION');
+      const commandId = sent.data.data?.id;
+      if (!commandId) {
+        setTimeNotifNotice('Time notification queued, but no command id was returned.');
+        return;
+      }
+      setTimeNotifNotice('Waiting for the child phone…');
+      const result = await waitForDeviceCommand(
+        async id => {
+          const res = await deviceApi.getCommand(deviceId, id);
+          return {
+            id: res.data.data?.id ?? id,
+            status: res.data.data?.status ?? 'PENDING',
+            errorMessage: res.data.data?.errorMessage,
+          };
+        },
+        commandId,
+      );
+      setTimeNotifNotice(showTimeCommandUserMessage(result));
+    } catch (err) {
+      const apiMessage =
+        isAxiosError(err) &&
+        typeof err.response?.data === 'object' &&
+        err.response.data &&
+        'message' in err.response.data &&
+        typeof (err.response.data as {message?: unknown}).message === 'string'
+          ? (err.response.data as {message: string}).message
+          : null;
+      setTimeNotifNotice(
+        apiMessage ||
+          'Could not send time notification. Check Settings and that the child is online.',
+      );
     } finally {
       setTimeNotifBusy(false);
     }
@@ -239,14 +280,19 @@ export function DeviceDetailPage() {
                 <Link className="btn ghost" to={`/geofences?deviceId=${merged.id}`}>
                   Geofences
                 </Link>
-                {!revoked ? (
+                {!revoked && showTimeEnabled ? (
                   <button
                     type="button"
                     className="btn ghost"
                     disabled={timeNotifBusy}
                     onClick={() => void sendShowTimeNotification()}>
-                    {timeNotifBusy ? 'Sending…' : 'Show time on child'}
+                    {timeNotifBusy ? 'Waiting…' : 'Show time on child'}
                   </button>
+                ) : null}
+                {!revoked && !showTimeEnabled ? (
+                  <Link className="btn ghost" to="/settings">
+                    Enable Show time in Settings
+                  </Link>
                 ) : null}
                 {!revoked ? (
                   <Link className="btn ghost" to="/settings">

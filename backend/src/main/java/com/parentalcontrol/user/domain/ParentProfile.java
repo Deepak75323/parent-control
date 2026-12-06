@@ -64,6 +64,13 @@ public class ParentProfile extends BaseEntity {
   @Builder.Default
   private boolean sharePresenceEnabled = true;
 
+  /**
+   * When false, parent cannot send {@code SHOW_TIME_NOTIFICATION} to child devices (Settings
+   * toggle).
+   */
+  @Column(name = "show_time_notification_enabled", nullable = false)
+  @Builder.Default
+  private boolean showTimeNotificationEnabled = true;
 
   /** When true, server posts good morning / good night into {@link #autoGreetingRoomId}. */
   @Column(name = "auto_greeting_enabled", nullable = false)

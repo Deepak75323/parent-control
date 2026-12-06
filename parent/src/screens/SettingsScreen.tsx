@@ -4,7 +4,7 @@ import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {useAuthStore} from '../store/authStore';
 import {RootStackParamList} from '../navigation/RootNavigator';
 import {Card, HeroBlock, MenuRow, ScreenShell} from '../components/AppScreen';
-import {readReceiptsApi, sharePresenceApi} from '../services/api';
+import {readReceiptsApi, sharePresenceApi, showTimeNotificationApi} from '../services/api';
 import {appAlert} from '../utils/appAlert';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
@@ -17,6 +17,9 @@ export function SettingsScreen({navigation}: Props) {
   const [sharePresenceEnabled, setSharePresenceEnabled] = useState(true);
   const [presenceLoading, setPresenceLoading] = useState(true);
   const [presenceBusy, setPresenceBusy] = useState(false);
+  const [showTimeEnabled, setShowTimeEnabled] = useState(true);
+  const [showTimeLoading, setShowTimeLoading] = useState(true);
+  const [showTimeBusy, setShowTimeBusy] = useState(false);
 
   const loadReadReceipts = useCallback(async () => {
     setReceiptsLoading(true);
@@ -42,10 +45,23 @@ export function SettingsScreen({navigation}: Props) {
     }
   }, []);
 
+  const loadShowTime = useCallback(async () => {
+    setShowTimeLoading(true);
+    try {
+      const {data} = await showTimeNotificationApi.status();
+      setShowTimeEnabled(data.data?.enabled !== false);
+    } catch {
+      // Keep default On if status fails.
+    } finally {
+      setShowTimeLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadReadReceipts();
     void loadSharePresence();
-  }, [loadReadReceipts, loadSharePresence]);
+    void loadShowTime();
+  }, [loadReadReceipts, loadSharePresence, loadShowTime]);
 
   const onToggleReadReceipts = async (next: boolean) => {
     if (receiptsBusy) {
@@ -83,6 +99,24 @@ export function SettingsScreen({navigation}: Props) {
     }
   };
 
+  const onToggleShowTime = async (next: boolean) => {
+    if (showTimeBusy) {
+      return;
+    }
+    const previous = showTimeEnabled;
+    setShowTimeEnabled(next);
+    setShowTimeBusy(true);
+    try {
+      const {data} = await showTimeNotificationApi.setEnabled(next);
+      setShowTimeEnabled(data.data?.enabled !== false);
+    } catch {
+      setShowTimeEnabled(previous);
+      appAlert('Couldn’t update', 'Check your connection and try again.');
+    } finally {
+      setShowTimeBusy(false);
+    }
+  };
+
   return (
     <ScreenShell backLabel="← Back to dashboard" onBack={() => navigation.goBack()}>
       <HeroBlock
@@ -109,6 +143,12 @@ export function SettingsScreen({navigation}: Props) {
           subtitle="Protects screen sharing and sensitive actions"
           onPress={() => navigation.navigate('ParentPin')}
         />
+        <MenuRow
+          icon="📷"
+          title="Camera password"
+          subtitle="Separate password for camera live view"
+          onPress={() => navigation.navigate('CameraPassword')}
+        />
         <View style={[styles.toggleRow, styles.toggleRowBorder]}>
           <View style={styles.toggleIconWrap}>
             <Text style={styles.toggleIcon}>✓✓</Text>
@@ -117,8 +157,8 @@ export function SettingsScreen({navigation}: Props) {
             <Text style={styles.toggleTitle}>Read receipts</Text>
             <Text style={styles.toggleSub}>
               {readReceiptsEnabled
-                ? 'You and others see green ticks when messages are read'
-                : 'Green read ticks hidden for you and others'}
+                ? 'You and others see blue ticks when messages are read'
+                : 'Blue read ticks hidden for you and others (gray still means delivered)'}
             </Text>
           </View>
           {receiptsLoading ? (
@@ -139,8 +179,8 @@ export function SettingsScreen({navigation}: Props) {
             <Text style={styles.toggleTitle}>Share presence</Text>
             <Text style={styles.toggleSub}>
               {sharePresenceEnabled
-                ? 'Partner can see Online / Last seen in 2-person chats'
-                : 'Online / Last seen hidden from chat partners'}
+                ? 'Partner can see Online / Last seen in 2-person notebooks'
+                : 'Online / Last seen hidden from notebook partners'}
             </Text>
           </View>
           {presenceLoading ? (
@@ -150,6 +190,28 @@ export function SettingsScreen({navigation}: Props) {
               value={sharePresenceEnabled}
               disabled={presenceBusy}
               onValueChange={value => void onToggleSharePresence(value)}
+            />
+          )}
+        </View>
+        <View style={[styles.toggleRow, styles.toggleRowBorder]}>
+          <View style={styles.toggleIconWrap}>
+            <Text style={styles.toggleIcon}>🕒</Text>
+          </View>
+          <View style={styles.toggleText}>
+            <Text style={styles.toggleTitle}>Show time on child</Text>
+            <Text style={styles.toggleSub}>
+              {showTimeEnabled
+                ? 'You can push a clock-time notification to child phones'
+                : 'Time notifications are disabled'}
+            </Text>
+          </View>
+          {showTimeLoading ? (
+            <ActivityIndicator />
+          ) : (
+            <Switch
+              value={showTimeEnabled}
+              disabled={showTimeBusy}
+              onValueChange={value => void onToggleShowTime(value)}
             />
           )}
         </View>
@@ -170,6 +232,12 @@ export function SettingsScreen({navigation}: Props) {
           title="Support"
           subtitle="Help, correlation ID, contact email"
           onPress={() => navigation.navigate('Support')}
+        />
+        <MenuRow
+          icon="🔑"
+          title="Change password"
+          subtitle="Update your sign-in password"
+          onPress={() => navigation.navigate('ChangePassword')}
         />
         <MenuRow
           icon="🗑️"
