@@ -47,6 +47,7 @@ import {
   unreadAfterCursor,
 } from '../lib/chatUnreadMerge';
 import {resolveChatDisplayNickname} from '../lib/chatDisplayNickname';
+import {shouldSweepStaleSelfFromActiveCall} from '../lib/chatCallLeaveKeepalive';
 import {formatChatTypingLine} from '../lib/chatTypingLabel';
 import {CHAT_MESSAGE_BODY_MAX} from '../lib/chatMessageLimits';
 import {chatMessageTooLongAfterSealingError} from '../lib/chatMessageSealedLength';
@@ -338,6 +339,8 @@ export function ChatPage() {
   const canDecryptSelected = Boolean(selectedRoom?.canDecrypt || selectedRoom?.owner);
   const isMutedInRoom = Boolean(selectedRoom?.muted);
 
+  const sweptStaleCallIdsRef = useRef<Set<string>>(new Set());
+
   useEffect(() => {
     setChatDecrypted(false);
     clearChatDecryptSession();
@@ -347,18 +350,75 @@ export function ChatPage() {
     setCryptoSalt(null);
     // Do not leave the call when switching rooms — Discord-style: stay connected.
     setActiveCall(null);
+    sweptStaleCallIdsRef.current.clear();
     if (!selectedRoomId) {
       return;
     }
+    let cancelled = false;
     void (async () => {
       try {
         const {data} = await chatApi.getActiveCall(selectedRoomId);
-        setActiveCall(data.data ?? null);
+        if (!cancelled) {
+          setActiveCall(data.data ?? null);
+        }
       } catch {
-        setActiveCall(null);
+        if (!cancelled) {
+          setActiveCall(null);
+        }
       }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedRoomId]);
+
+  // Hard reload drops local media; leave often never reaches the server.
+  // If we are still listed as a participant without a local session, leave once.
+  useEffect(() => {
+    if (!selectedRoomId || !activeCall) {
+      return;
+    }
+    if (
+      !shouldSweepStaleSelfFromActiveCall({
+        activeCall,
+        myUserId,
+        locallyJoined: callSessionJoined,
+        locallyJoinedCallId: callSessionCallId,
+      })
+    ) {
+      return;
+    }
+    if (sweptStaleCallIdsRef.current.has(activeCall.id)) {
+      return;
+    }
+    sweptStaleCallIdsRef.current.add(activeCall.id);
+    const roomId = selectedRoomId;
+    const callId = activeCall.id;
+    let cancelled = false;
+    void (async () => {
+      try {
+        await chatApi.leaveCall(roomId, callId);
+      } catch {
+        /* best effort */
+      }
+      if (cancelled) {
+        return;
+      }
+      try {
+        const {data} = await chatApi.getActiveCall(roomId);
+        if (!cancelled) {
+          setActiveCall(data.data ?? null);
+        }
+      } catch {
+        if (!cancelled) {
+          setActiveCall(null);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedRoomId, activeCall, myUserId, callSessionJoined, callSessionCallId]);
 
   // Daily learning pool: show defaults/cache instantly, refresh in background.
   useEffect(() => {
