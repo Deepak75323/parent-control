@@ -1,7 +1,9 @@
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import {
   assignSrcObject,
+  isRemoteCameraOff,
   peerAudioOnlyIdentityKey,
+  peerCameraOffLabel,
   peerVideoOnlyIdentityKey,
   peerVideoTrackIdentityKey,
   shouldShowPeerVideoPlaceholder,
@@ -9,12 +11,19 @@ import {
   syncVideoOnlyStream,
 } from './chatCallPeerVideo';
 
-function fakeTrack(id: string, kind: 'audio' | 'video', enabled = true): MediaStreamTrack {
+function fakeTrack(
+  id: string,
+  kind: 'audio' | 'video',
+  enabled = true,
+  muted = false,
+  readyState: MediaStreamTrackState = 'live',
+): MediaStreamTrack {
   return {
     id,
     kind,
     enabled,
-    readyState: 'live',
+    muted,
+    readyState,
   } as MediaStreamTrack;
 }
 
@@ -74,6 +83,28 @@ describe('peerVideoOnlyIdentityKey / peerAudioOnlyIdentityKey', () => {
   });
 });
 
+describe('isRemoteCameraOff', () => {
+  it('is true when the only video track is muted (blocked camera)', () => {
+    const stream = fakeStream([fakeTrack('v1', 'video', true, true)]);
+    expect(isRemoteCameraOff(stream)).toBe(true);
+  });
+
+  it('is true when video is disabled by the peer', () => {
+    const stream = fakeStream([fakeTrack('v1', 'video', false, false)]);
+    expect(isRemoteCameraOff(stream)).toBe(true);
+  });
+
+  it('is false when live unmuted video is flowing', () => {
+    const stream = fakeStream([fakeTrack('v1', 'video', true, false)]);
+    expect(isRemoteCameraOff(stream)).toBe(false);
+  });
+
+  it('is true when there is no video track at all', () => {
+    const stream = fakeStream([fakeTrack('a1', 'audio')]);
+    expect(isRemoteCameraOff(stream)).toBe(true);
+  });
+});
+
 describe('shouldShowPeerVideoPlaceholder', () => {
   it('keeps video visible once a frame arrived even if briefly re-checking', () => {
     expect(
@@ -93,6 +124,12 @@ describe('shouldShowPeerVideoPlaceholder', () => {
         hasFrame: true,
       }),
     ).toBe(true);
+  });
+});
+
+describe('peerCameraOffLabel', () => {
+  it('uses Camera is off when unavailable', () => {
+    expect(peerCameraOffLabel(true)).toBe('Camera is off');
   });
 });
 

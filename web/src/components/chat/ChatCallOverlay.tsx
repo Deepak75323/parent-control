@@ -29,7 +29,9 @@ import {
 } from '../../lib/chatCallMedia';
 import {
   assignSrcObject,
+  isRemoteCameraOff,
   peerAudioOnlyIdentityKey,
+  peerCameraOffLabel,
   peerVideoOnlyIdentityKey,
   shouldShowPeerVideoPlaceholder,
   syncAudioOnlyStream,
@@ -1067,13 +1069,17 @@ export function ChatCallOverlay({
           muted
         />
         {!localPreviewVisible ? (
-          <div className="chat-call-avatar" aria-hidden>
-            You
+          <div className="chat-call-camera-off" role="status">
+            <div className="chat-call-avatar" aria-hidden>
+              You
+            </div>
+            <p className="chat-call-camera-off-text">Camera is off</p>
           </div>
         ) : null}
         <span className="chat-call-tile-label">
           You{!micOn ? ' · Muted' : ''}
           {deafened ? ' · Deafened' : ''}
+          {!localPreviewVisible ? ' · Camera off' : ''}
           {sharingScreen ? ' · Sharing screen' : ''}
         </span>
       </div>
@@ -1595,16 +1601,25 @@ function PeerVideo({
       void video?.play().catch(() => undefined);
       bump();
     };
-    const onEnded = () => bump();
+    const onMute = () => {
+      // Blocked / cam-off often arrives as muted with enabled still true —
+      // drop hasFrame so the tile can show "Camera is off" instead of black.
+      setHasFrame(false);
+      bump();
+    };
+    const onEnded = () => {
+      setHasFrame(false);
+      bump();
+    };
     const checkFrame = () => {
-      if (video && video.videoWidth > 0) {
+      if (video && video.videoWidth > 0 && !isRemoteCameraOff(stream)) {
         setHasFrame(true);
       }
     };
     // Only video tracks — audio mute events must not drive video UI.
     stream.getVideoTracks().forEach(track => {
       track.addEventListener('unmute', tryPlay);
-      track.addEventListener('mute', bump);
+      track.addEventListener('mute', onMute);
       track.addEventListener('ended', onEnded);
     });
     video?.addEventListener('loadeddata', checkFrame);
@@ -1618,7 +1633,7 @@ function PeerVideo({
       video?.removeEventListener('resize', checkFrame);
       stream.getVideoTracks().forEach(track => {
         track.removeEventListener('unmute', tryPlay);
-        track.removeEventListener('mute', bump);
+        track.removeEventListener('mute', onMute);
         track.removeEventListener('ended', onEnded);
       });
     };
@@ -1646,50 +1661,55 @@ function PeerVideo({
   // mediaEpoch forces re-evaluation after video mute/unmute/ended.
   void mediaEpoch;
   const videoTracks = stream?.getVideoTracks() ?? [];
-  const hasEnabledVideo = videoTracks.some(t => t.readyState === 'live' && t.enabled);
-  const cameraOff =
-    Boolean(stream) &&
-    (videoTracks.length === 0 || videoTracks.every(t => !t.enabled));
+  const cameraOff = isRemoteCameraOff(stream);
+  const hasLiveVideo =
+    !cameraOff && videoTracks.some(t => t.readyState === 'live' && t.enabled && !t.muted);
   const connectionFailed =
     connectionState === 'failed' || connectionState === 'disconnected';
   const waitingHint = !stream
     ? 'Connecting…'
     : cameraOff
-      ? 'Camera off'
+      ? peerCameraOffLabel(true)
       : hasFrame
         ? null
         : connectionFailed
           ? 'Connection failed — leave and rejoin'
           : stalled
             ? 'Video not connecting — leave and rejoin'
-            : 'Waiting for video…';
+            : peerCameraOffLabel(false);
   const showPlaceholder = shouldShowPeerVideoPlaceholder({
     hasStream: Boolean(stream),
     cameraOff,
     hasFrame,
   });
+  const showVideo = Boolean(stream) && hasLiveVideo && hasFrame && !cameraOff;
 
   return (
     <div
-      className={`chat-call-tile ${stream && hasEnabledVideo && hasFrame ? '' : 'chat-call-tile--waiting'}${
+      className={`chat-call-tile ${showVideo ? '' : 'chat-call-tile--waiting'}${
         compact ? ' chat-call-tile--compact' : ''
-      }`}>
+      }${cameraOff ? ' chat-call-tile--camera-off' : ''}`}>
       {/* Keep media elements mounted — conditional mount remounts and blinks. */}
       <video
         ref={videoRef}
         autoPlay
         playsInline
         muted
-        className={hasFrame && !cameraOff ? undefined : 'chat-call-video--hidden'}
+        className={showVideo ? undefined : 'chat-call-video--hidden'}
       />
       <audio ref={audioRef} autoPlay />
       {showPlaceholder ? (
-        <div className="chat-call-avatar" aria-hidden>
-          {initials || '?'}
+        <div className="chat-call-camera-off" role="status">
+          <div className="chat-call-avatar" aria-hidden>
+            {initials || '?'}
+          </div>
+          <p className="chat-call-camera-off-text">{waitingHint}</p>
         </div>
       ) : null}
-      <span className="chat-call-tile-label">{label}</span>
-      {waitingHint ? <span className="chat-call-tile-hint">{waitingHint}</span> : null}
+      <span className="chat-call-tile-label">
+        {label}
+        {cameraOff ? ' · Camera off' : ''}
+      </span>
     </div>
   );
 }
