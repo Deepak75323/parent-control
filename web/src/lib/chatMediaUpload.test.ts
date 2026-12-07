@@ -34,7 +34,31 @@ describe('validateChatMediaFile', () => {
 
   it('rejects unsupported file types', () => {
     const file = new File(['x'], 'notes.pdf', {type: 'application/pdf'});
-    expect(validateChatMediaFile(file)).toMatch(/Only JPEG/);
+    expect(validateChatMediaFile(file)).toMatch(/voice notes/);
+  });
+
+  it('accepts voice-note webm audio', () => {
+    const file = new File(['x'], 'voice-note.webm', {type: 'audio/webm'});
+    Object.defineProperty(file, 'size', {value: 2048});
+    expect(validateChatMediaFile(file)).toBeNull();
+  });
+
+  it('accepts Android image/jpg alias as JPEG', () => {
+    const file = new File(['x'], 'IMG_001.jpg', {type: 'image/jpg'});
+    Object.defineProperty(file, 'size', {value: 1024});
+    expect(validateChatMediaFile(file)).toBeNull();
+  });
+
+  it('infers JPEG from filename when phone omits MIME type', () => {
+    const file = new File(['x'], 'IMG_002.JPEG', {type: ''});
+    Object.defineProperty(file, 'size', {value: 2048});
+    expect(validateChatMediaFile(file)).toBeNull();
+  });
+
+  it('explains that HEIC from iPhone is not supported', () => {
+    const file = new File(['x'], 'IMG_003.HEIC', {type: 'image/heic'});
+    Object.defineProperty(file, 'size', {value: 4096});
+    expect(validateChatMediaFile(file)).toMatch(/^HEIC photos from iPhone/);
   });
 });
 
@@ -43,6 +67,17 @@ describe('acceptChatMediaFiles', () => {
     const result = acceptChatMediaFiles([png('a.png'), png('b.png'), png('c.png')]);
     expect(result.error).toBeNull();
     expect(result.files.map(f => f.name)).toEqual(['a.png', 'b.png', 'c.png']);
+  });
+
+  it('normalizes phone gallery MIME quirks so multi-select can stage', () => {
+    const androidJpg = new File(['a'], 'a.jpg', {type: 'image/jpg'});
+    Object.defineProperty(androidJpg, 'size', {value: 10});
+    const bareType = new File(['b'], 'b.jpeg', {type: ''});
+    Object.defineProperty(bareType, 'size', {value: 10});
+    const result = acceptChatMediaFiles([androidJpg, bareType]);
+    expect(result.error).toBeNull();
+    expect(result.files).toHaveLength(2);
+    expect(result.files.every(f => f.type === 'image/jpeg')).toBe(true);
   });
 
   it('appends to files already staged', () => {
@@ -55,7 +90,7 @@ describe('acceptChatMediaFiles', () => {
     const bad = new File(['x'], 'notes.pdf', {type: 'application/pdf'});
     const result = acceptChatMediaFiles([png('ok.png'), bad]);
     expect(result.files.map(f => f.name)).toEqual(['ok.png']);
-    expect(result.error).toMatch(/Only JPEG/);
+    expect(result.error).toMatch(/voice notes/);
   });
 
   it('caps the composer queue', () => {

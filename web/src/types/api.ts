@@ -271,7 +271,7 @@ export interface ChatMessageReplyPreview {
   messageId: string;
   senderLabel: string;
   senderNickname?: string;
-  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO';
+  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO';
   bodyPreview: string;
   deleted: boolean;
 }
@@ -290,7 +290,7 @@ export interface ChatMessageItem {
   senderUserId: string;
   senderLabel: string;
   senderNickname?: string;
-  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO';
+  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO';
   body: string;
   attachmentUrl?: string | null;
   attachmentMimeType?: string | null;
@@ -311,4 +311,8 @@ export interface ChatMessageItem {
   deletedVisibleUntil?: string | null;
   replyTo?: ChatMessageReplyPreview | null;
   reactions?: ChatMessageReactionSummary[];
+  /** Echo of the sender's idempotency key (own messages only). */
+  clientMessageId?: string | null;
+  /** Client-only: set on not-yet-confirmed outgoing messages rendered from the outbox. */
+  sendState?: 'sending' | 'waiting' | 'failed';
 }
