@@ -2,6 +2,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
   type RefObject,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -17,7 +18,15 @@ import {
 import {autosizeTextarea} from '../../lib/autosizeTextarea';
 import type {ChatMemberItem} from '../../types/api';
 import {CHAT_MESSAGE_PLAINTEXT_MAX} from '../../lib/chatMessageLimits';
+import {CHAT_MEDIA_FILE_ACCEPT} from '../../lib/chatMediaUpload';
 import {insertTextAtSelection} from '../../lib/insertTextAtSelection';
+import {
+  CHAT_VOICE_NOTE_MAX_MS,
+  formatVoiceNoteDuration,
+  isVoiceNoteRecordingSupported,
+  pickVoiceNoteMime,
+  voiceNoteFileFromBlob,
+} from '../../lib/chatVoiceNote';
 import {ComposeAnchorPortal} from './ComposeAnchorPortal';
 import {EmojiPicker} from './EmojiPicker';
 import {MentionAutocomplete} from './MentionAutocomplete';
@@ -31,14 +40,20 @@ type Props = {
   canSend: boolean;
   formId?: string;
   emphasizeSend?: boolean;
+  /** When true (no draft / pending media), show mic like WhatsApp. */
+  showVoiceMic?: boolean;
   members?: ChatMemberItem[];
   fileInputRef?: RefObject<HTMLInputElement | null>;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
   onDraftChange: (value: string) => void;
   onSubmit: (event: FormEvent) => void;
   onFileSelected: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  /** Stage a GIF/sticker file picked from the emoji panel. */
+  onPickMedia?: (file: File) => void;
+  /** Send a recorded voice note immediately. */
+  onSendVoiceNote?: (file: File) => void;
+  onVoiceError?: (message: string) => void;
 };
-
 export function MessageComposer({
   draft,
   placeholder,
@@ -46,12 +61,16 @@ export function MessageComposer({
   canSend,
   formId = 'chat-compose-form',
   emphasizeSend = false,
+  showVoiceMic = false,
   members = [],
   fileInputRef: externalFileInputRef,
   textareaRef: externalTextareaRef,
   onDraftChange,
   onSubmit,
   onFileSelected,
+  onPickMedia,
+  onSendVoiceNote,
+  onVoiceError,
 }: Props) {
   const internalFileInputRef = useRef<HTMLInputElement>(null);
   const internalTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -60,9 +79,27 @@ export function MessageComposer({
   const inputWrapRef = useRef<HTMLDivElement>(null);
   const emojiButtonRef = useRef<HTMLButtonElement>(null);
   const mentionButtonRef = useRef<HTMLButtonElement>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const startedAtRef = useRef(0);
+  const previewAudioRef = useRef<HTMLAudioElement>(null);
   const [mentionIndex, setMentionIndex] = useState(0);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [cursorPosition, setCursorPosition] = useState(0);
+  const [recording, setRecording] = useState(false);
+  const [recordElapsedMs, setRecordElapsedMs] = useState(0);
+  const [previewFile, setPreviewFile] = useState<File | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewPlaying, setPreviewPlaying] = useState(false);
+  const voiceSupported = isVoiceNoteRecordingSupported();
+  const preferMic =
+    showVoiceMic &&
+    voiceSupported &&
+    Boolean(onSendVoiceNote) &&
+    !emphasizeSend &&
+    !recording &&
+    !previewFile;
 
   const mentionCandidates = useMemo(() => buildMentionCandidates(members), [members]);
 
@@ -195,13 +232,260 @@ export function MessageComposer({
     });
   }
 
+  function stopTracks() {
+    mediaStreamRef.current?.getTracks().forEach(track => track.stop());
+    mediaStreamRef.current = null;
+  }
+
+  function clearPreview() {
+    previewAudioRef.current?.pause();
+    setPreviewPlaying(false);
+    if (previewUrl) {
+      URL.revokeObjectURL(previewUrl);
+    }
+    setPreviewUrl(null);
+    setPreviewFile(null);
+  }
+
+  function cancelRecording() {
+    const recorder = mediaRecorderRef.current;
+    mediaRecorderRef.current = null;
+    chunksRef.current = [];
+    if (recorder && recorder.state !== 'inactive') {
+      try {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        recorder.stop();
+      } catch {
+        /* already stopped */
+      }
+    }
+    stopTracks();
+    setRecording(false);
+    setRecordElapsedMs(0);
+  }
+
+  function discardVoiceNote() {
+    cancelRecording();
+    clearPreview();
+  }
+
+  async function startRecording() {
+    if (busy || recording || previewFile || !onSendVoiceNote) {
+      return;
+    }
+    setEmojiOpen(false);
+    clearPreview();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({audio: true});
+      mediaStreamRef.current = stream;
+      const mime = pickVoiceNoteMime();
+      const recorder = mime.mimeType
+        ? new MediaRecorder(stream, {mimeType: mime.mimeType})
+        : new MediaRecorder(stream);
+      chunksRef.current = [];
+      mediaRecorderRef.current = recorder;
+      startedAtRef.current = Date.now();
+      setRecordElapsedMs(0);
+      setRecording(true);
+      recorder.ondataavailable = event => {
+        if (event.data.size > 0) {
+          chunksRef.current.push(event.data);
+        }
+      };
+      recorder.start(250);
+    } catch {
+      stopTracks();
+      setRecording(false);
+      onVoiceError?.('Microphone permission is needed for voice notes');
+    }
+  }
+
+  /** Stop mic capture and open review (listen / cancel / send). */
+  function stopRecordingForPreview() {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder) {
+      cancelRecording();
+      return;
+    }
+    const mime = pickVoiceNoteMime();
+    recorder.onstop = () => {
+      const blob = new Blob(chunksRef.current, {
+        type: recorder.mimeType || mime.mimeType || 'audio/webm',
+      });
+      chunksRef.current = [];
+      mediaRecorderRef.current = null;
+      stopTracks();
+      setRecording(false);
+      setRecordElapsedMs(0);
+      if (blob.size === 0) {
+        onVoiceError?.('Voice note was empty — try again');
+        return;
+      }
+      const file = voiceNoteFileFromBlob(blob, mime);
+      const url = URL.createObjectURL(blob);
+      setPreviewFile(file);
+      setPreviewUrl(url);
+    };
+    try {
+      if (recorder.state !== 'inactive') {
+        recorder.stop();
+      }
+    } catch {
+      cancelRecording();
+    }
+  }
+
+  function confirmSendVoiceNote() {
+    if (!previewFile || !onSendVoiceNote || busy) {
+      return;
+    }
+    const file = previewFile;
+    clearPreview();
+    onSendVoiceNote(file);
+  }
+
+  async function togglePreviewPlay() {
+    const audio = previewAudioRef.current;
+    if (!audio || !previewUrl) {
+      return;
+    }
+    if (previewPlaying) {
+      audio.pause();
+      setPreviewPlaying(false);
+      return;
+    }
+    if (audio.src !== previewUrl) {
+      audio.src = previewUrl;
+    }
+    try {
+      await audio.play();
+      setPreviewPlaying(true);
+    } catch {
+      onVoiceError?.('Could not play the preview');
+    }
+  }
+
+  useEffect(() => {
+    if (!recording) {
+      return;
+    }
+    const tick = window.setInterval(() => {
+      const elapsed = Date.now() - startedAtRef.current;
+      setRecordElapsedMs(elapsed);
+      if (elapsed >= CHAT_VOICE_NOTE_MAX_MS) {
+        stopRecordingForPreview();
+      }
+    }, 200);
+    return () => window.clearInterval(tick);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- timer only while recording
+  }, [recording]);
+
+  useEffect(() => {
+    return () => {
+      cancelRecording();
+      if (previewUrl) {
+        URL.revokeObjectURL(previewUrl);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (recording) {
+    return (
+      <div className="chat-compose chat-compose--recording" role="status" aria-live="polite">
+        <button
+          type="button"
+          className="chat-compose-icon-btn chat-compose-icon-btn--danger"
+          title="Cancel recording"
+          aria-label="Cancel recording"
+          onClick={discardVoiceNote}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+          </svg>
+        </button>
+        <div className="chat-compose-recording-status">
+          <span className="chat-compose-recording-dot" aria-hidden />
+          <span>{formatVoiceNoteDuration(recordElapsedMs)}</span>
+          <span className="muted tiny">Recording…</span>
+        </div>
+        <button
+          type="button"
+          className="chat-compose-send chat-compose-send--active"
+          title="Stop and review"
+          aria-label="Stop and review voice note"
+          onClick={stopRecordingForPreview}>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <rect x="6" y="6" width="12" height="12" rx="2" />
+          </svg>
+        </button>
+      </div>
+    );
+  }
+
+  if (previewFile && previewUrl) {
+    return (
+      <div className="chat-compose chat-compose--recording" role="status" aria-live="polite">
+        <button
+          type="button"
+          className="chat-compose-icon-btn chat-compose-icon-btn--danger"
+          title="Discard voice note"
+          aria-label="Discard voice note"
+          disabled={busy}
+          onClick={discardVoiceNote}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="chat-voice-note-play"
+          title={previewPlaying ? 'Pause preview' : 'Listen to preview'}
+          aria-label={previewPlaying ? 'Pause preview' : 'Listen to preview'}
+          onClick={() => void togglePreviewPlay()}>
+          {previewPlaying ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              <path d="M6 5h4v14H6V5zm8 0h4v14h-4V5z" />
+            </svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+              <path d="M8 5v14l11-7L8 5z" />
+            </svg>
+          )}
+        </button>
+        <div className="chat-compose-recording-status">
+          <span className="muted tiny">Review · then send or discard</span>
+        </div>
+        <button
+          type="button"
+          className="chat-compose-send chat-compose-send--active chat-compose-send--emphasized"
+          title="Send voice note"
+          aria-label="Send voice note"
+          disabled={busy}
+          onClick={confirmSendVoiceNote}>
+          <span className="chat-compose-send-text">Send</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <path d="M3.4 20.6l17.2-8.6L3.4 3.4l2.9 6.8 7.5 1.1-7.5 1.1-2.9 6.8z" />
+          </svg>
+        </button>
+        <audio
+          ref={previewAudioRef}
+          src={previewUrl}
+          preload="metadata"
+          onEnded={() => setPreviewPlaying(false)}
+          onPause={() => setPreviewPlaying(false)}
+        />
+      </div>
+    );
+  }
+
   return (
     <form id={formId} className="chat-compose" onSubmit={handleSubmit}>
       <input
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
+        accept={CHAT_MEDIA_FILE_ACCEPT}
         className="chat-compose-file-input"
         onChange={onFileSelected}
       />
@@ -256,6 +540,7 @@ export function MessageComposer({
           ignoreCloseRef={emojiButtonRef}
           onClose={() => setEmojiOpen(false)}
           onSelect={emoji => insertAtCursor(emoji)}
+          onPickMedia={onPickMedia}
         />
       </ComposeAnchorPortal>
       <button
@@ -277,8 +562,8 @@ export function MessageComposer({
           .filter(Boolean)
           .join(' ')}
         disabled={busy}
-        title="Emoji"
-        aria-label="Emoji"
+        title="Emoji, stickers & GIFs"
+        aria-label="Emoji, stickers and GIFs"
         aria-expanded={emojiOpen}
         onClick={() => setEmojiOpen(open => !open)}>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" aria-hidden>
@@ -288,22 +573,36 @@ export function MessageComposer({
           <circle cx="15" cy="10" r="1" fill="currentColor" stroke="none" />
         </svg>
       </button>
-      <button
-        type="submit"
-        className={[
-          'chat-compose-send',
-          canSend ? 'chat-compose-send--active' : '',
-          emphasizeSend ? 'chat-compose-send--emphasized' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        disabled={busy || !canSend}
-        aria-label={emphasizeSend ? 'Send attachment' : 'Send message'}>
-        {emphasizeSend ? <span className="chat-compose-send-text">Send</span> : null}
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-          <path d="M3.4 20.6l17.2-8.6L3.4 3.4l2.9 6.8 7.5 1.1-7.5 1.1-2.9 6.8z" />
-        </svg>
-      </button>
+      {preferMic ? (
+        <button
+          type="button"
+          className="chat-compose-send chat-compose-send--mic"
+          disabled={busy}
+          title="Record voice note"
+          aria-label="Record voice note"
+          onClick={() => void startRecording()}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 1 0-6 0v5a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11h-2z" />
+          </svg>
+        </button>
+      ) : (
+        <button
+          type="submit"
+          className={[
+            'chat-compose-send',
+            canSend ? 'chat-compose-send--active' : '',
+            emphasizeSend ? 'chat-compose-send--emphasized' : '',
+          ]
+            .filter(Boolean)
+            .join(' ')}
+          disabled={busy || !canSend}
+          aria-label={emphasizeSend ? 'Send attachment' : 'Send message'}>
+          {emphasizeSend ? <span className="chat-compose-send-text">Send</span> : null}
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+            <path d="M3.4 20.6l17.2-8.6L3.4 3.4l2.9 6.8 7.5 1.1-7.5 1.1-2.9 6.8z" />
+          </svg>
+        </button>
+      )}
     </form>
   );
 }

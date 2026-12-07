@@ -62,6 +62,41 @@ class ChatAttachmentStorageServiceTest {
   }
 
   @Test
+  void validate_acceptsAndroidImageJpgAlias() {
+    byte[] bytes = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+    MockMultipartFile file =
+        new MockMultipartFile("file", "IMG_001.jpg", "image/jpg", bytes);
+
+    ChatAttachmentStorageService.ValidatedAttachment validated = storageService.validate(file);
+
+    assertThat(validated.messageType()).isEqualTo(ChatMessageType.IMAGE);
+    assertThat(validated.mimeType()).isEqualTo("image/jpeg");
+  }
+
+  @Test
+  void validate_infersJpegFromFilenameWhenContentTypeMissing() {
+    byte[] bytes = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+    MockMultipartFile file = new MockMultipartFile("file", "IMG_002.JPEG", "", bytes);
+
+    ChatAttachmentStorageService.ValidatedAttachment validated = storageService.validate(file);
+
+    assertThat(validated.messageType()).isEqualTo(ChatMessageType.IMAGE);
+    assertThat(validated.mimeType()).isEqualTo("image/jpeg");
+  }
+
+  @Test
+  void validate_acceptsVoiceNoteWebm() {
+    byte[] bytes = new byte[] {0x1a, 0x45, (byte) 0xdf, (byte) 0xa3};
+    MockMultipartFile file =
+        new MockMultipartFile("file", "voice-note.webm", "audio/webm", bytes);
+
+    ChatAttachmentStorageService.ValidatedAttachment validated = storageService.validate(file);
+
+    assertThat(validated.messageType()).isEqualTo(ChatMessageType.AUDIO);
+    assertThat(validated.mimeType()).isEqualTo("audio/webm");
+  }
+
+  @Test
   void readAndDelete_returnsBytesAndRemovesFile() {
     byte[] bytes = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47};
     MockMultipartFile file = new MockMultipartFile("file", "photo.png", "image/png", bytes);
