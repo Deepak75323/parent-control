@@ -56,6 +56,7 @@ import {isChatDmsEnabled, isChatFriendsEnabled} from '../lib/chatFriendsFeature'
 import {acceptChatMediaFiles} from '../lib/chatMediaUpload';
 import {useRealtimeStore} from '../realtime/realtimeStore';
 import {ChatMessageMedia} from '../components/ChatMessageMedia';
+import {ChatVoiceNotePlayer} from '../components/chat/ChatVoiceNotePlayer';
 import {DeletedMessagesPinUnlockDialog} from '../components/DeletedMessagesPinUnlockDialog';
 import {ChatInviteBar} from '../components/chat/ChatInviteBar';
 import {ChatFileDropZone} from '../components/chat/ChatFileDropZone';
@@ -2701,6 +2702,7 @@ export function ChatPage() {
 
   function renderMessageBody(message: ChatMessageItem) {
     const shown = displayMessage(message);
+    const isVoice = shown.messageType === 'AUDIO';
     const isMedia = shown.messageType === 'IMAGE' || shown.messageType === 'VIDEO';
     const showMedia =
       isMedia &&
@@ -2708,11 +2710,29 @@ export function ChatPage() {
         message.attachmentViewOnce ||
         message.canViewAttachment ||
         message.attachmentConsumed);
+    const showVoice =
+      isVoice &&
+      (message.attachmentUrl ||
+        message.attachmentViewOnce ||
+        message.canViewAttachment ||
+        message.attachmentConsumed ||
+        message.attachmentMimeType);
 
     return (
       <>
         {message.deleted ? (
           <p className="chat-message-deleted-label">This note is deleted</p>
+        ) : null}
+        {showVoice ? (
+          <ChatVoiceNotePlayer
+            message={message}
+            onConsumed={patchMessage}
+            chatDecrypted={chatDecrypted}
+            canDecryptRoom={canDecryptSelected}
+            onRequestDecrypt={() => {
+              void openDecryptDialog();
+            }}
+          />
         ) : null}
         {showMedia ? (
           <ChatMessageMedia
@@ -2733,9 +2753,42 @@ export function ChatPage() {
             linkify={chatDecrypted}
           />
         ) : null}
-        {!isMedia && !shown.body ? <p className="chat-message-body muted">—</p> : null}
+        {!isMedia && !isVoice && !shown.body ? <p className="chat-message-body muted">—</p> : null}
       </>
     );
+  }
+
+  async function handleSendVoiceNote(file: File) {
+    if (!selectedRoomId || isMutedInRoom) {
+      return;
+    }
+    if (!requireDecryptToSend()) {
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const {data} = await chatApi.sendMediaMessage(
+        selectedRoomId,
+        file,
+        undefined,
+        replyingTo?.id,
+        selectedChannelId ?? undefined,
+      );
+      if (data.data) {
+        setApiMessages(prev =>
+          prev.some(message => message.id === data.data!.id) ? prev : [...prev, data.data!],
+        );
+      }
+      setReplyingTo(null);
+      window.requestAnimationFrame(() => {
+        messagesEndRef.current?.scrollIntoView({behavior: 'smooth'});
+      });
+    } catch {
+      setError('Could not send voice note');
+    } finally {
+      setBusy(false);
+    }
   }
 
   function renderMessage(message: ChatMessageItem) {
@@ -3560,6 +3613,9 @@ export function ChatPage() {
                     busy={busy || isMutedInRoom}
                     canSend={!isMutedInRoom && Boolean(draft.trim() || pendingFiles.length > 0)}
                     emphasizeSend={pendingFiles.length > 0}
+                    showVoiceMic={
+                      !isMutedInRoom && !draft.trim() && pendingFiles.length === 0
+                    }
                     members={mentionableMembers}
                     fileInputRef={composerFileInputRef}
                     textareaRef={composerTextareaRef}
@@ -3567,6 +3623,8 @@ export function ChatPage() {
                     onSubmit={handleSendMessage}
                     onFileSelected={handleFileSelected}
                     onPickMedia={file => acceptPendingMediaFiles([file])}
+                    onSendVoiceNote={file => void handleSendVoiceNote(file)}
+                    onVoiceError={message => setError(message)}
                   />
                 )}
                 </div>

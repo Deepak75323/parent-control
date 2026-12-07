@@ -991,6 +991,7 @@ public class ChatService {
       message.setAttachmentMimeType(stored.mimeType());
       message.setAttachmentSizeBytes(stored.sizeBytes());
       message.setAttachmentFileName(stored.originalFileName());
+      // Voice notes are view-once (listen after decrypt, then gone) like photos/videos.
       message.setAttachmentViewOnce(true);
       message = messageRepository.save(message);
     } catch (RuntimeException e) {
@@ -1433,6 +1434,9 @@ public class ChatService {
     }
     if (message.getMessageType() == ChatMessageType.VIDEO) {
       return StringUtils.hasText(message.getBody()) ? message.getBody() : "Video";
+    }
+    if (message.getMessageType() == ChatMessageType.AUDIO) {
+      return StringUtils.hasText(message.getBody()) ? message.getBody() : "Voice note";
     }
     String body = message.getBody();
     if (!StringUtils.hasText(body)) {

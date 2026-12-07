@@ -34,16 +34,50 @@ public class ChatAttachmentStorageService {
       Set.of("image/jpeg", "image/png", "image/webp", "image/gif");
   private static final Set<String> VIDEO_MIME_TYPES =
       Set.of("video/mp4", "video/webm", "video/quicktime");
+  private static final Set<String> AUDIO_MIME_TYPES =
+      Set.of("audio/webm", "audio/mp4", "audio/ogg", "audio/mpeg", "audio/mp3");
+
+  /** Phone galleries often report non-standard MIME labels. */
+  private static final Map<String, String> MIME_ALIASES =
+      Map.ofEntries(
+          Map.entry("image/jpg", "image/jpeg"),
+          Map.entry("image/pjpeg", "image/jpeg"),
+          Map.entry("image/x-png", "image/png"),
+          Map.entry("video/x-m4v", "video/mp4"),
+          Map.entry("audio/x-m4a", "audio/mp4"),
+          Map.entry("audio/mp3", "audio/mpeg"));
+
+  private static final Map<String, String> EXTENSION_MIME =
+      Map.ofEntries(
+          Map.entry("jpg", "image/jpeg"),
+          Map.entry("jpeg", "image/jpeg"),
+          Map.entry("png", "image/png"),
+          Map.entry("webp", "image/webp"),
+          Map.entry("gif", "image/gif"),
+          Map.entry("mp4", "video/mp4"),
+          Map.entry("m4v", "video/mp4"),
+          Map.entry("webm", "video/webm"),
+          Map.entry("mov", "video/quicktime"),
+          Map.entry("m4a", "audio/mp4"),
+          Map.entry("ogg", "audio/ogg"),
+          Map.entry("oga", "audio/ogg"),
+          Map.entry("mp3", "audio/mpeg"),
+          Map.entry("weba", "audio/webm"));
 
   private static final Map<String, String> MIME_EXTENSIONS =
-      Map.of(
-          "image/jpeg", ".jpg",
-          "image/png", ".png",
-          "image/webp", ".webp",
-          "image/gif", ".gif",
-          "video/mp4", ".mp4",
-          "video/webm", ".webm",
-          "video/quicktime", ".mov");
+      Map.ofEntries(
+          Map.entry("image/jpeg", ".jpg"),
+          Map.entry("image/png", ".png"),
+          Map.entry("image/webp", ".webp"),
+          Map.entry("image/gif", ".gif"),
+          Map.entry("video/mp4", ".mp4"),
+          Map.entry("video/webm", ".webm"),
+          Map.entry("video/quicktime", ".mov"),
+          Map.entry("audio/webm", ".webm"),
+          Map.entry("audio/mp4", ".m4a"),
+          Map.entry("audio/ogg", ".ogg"),
+          Map.entry("audio/mpeg", ".mp3"),
+          Map.entry("audio/mp3", ".mp3"));
 
   private final ChatAttachmentProperties properties;
 
@@ -76,11 +110,12 @@ public class ChatAttachmentStorageService {
           ErrorCode.VALIDATION_ERROR, MessageConstants.CHAT_ATTACHMENT_REQUIRED);
     }
 
-    String mimeType = normalizeMimeType(file.getContentType());
+    String originalFileName = sanitizeFileName(file.getOriginalFilename());
+    String mimeType = normalizeMimeType(file.getContentType(), originalFileName);
     ChatMessageType messageType = resolveMessageType(mimeType);
     long size = file.getSize();
     enforceSizeLimit(messageType, size);
-    return new ValidatedAttachment(messageType, mimeType, size, sanitizeFileName(file.getOriginalFilename()));
+    return new ValidatedAttachment(messageType, mimeType, size, originalFileName);
   }
 
   public record ValidatedAttachment(
@@ -176,9 +211,11 @@ public class ChatAttachmentStorageService {
 
   private void enforceSizeLimit(ChatMessageType messageType, long size) {
     long max =
-        messageType == ChatMessageType.VIDEO
-            ? properties.getMaxVideoBytes()
-            : properties.getMaxImageBytes();
+        switch (messageType) {
+          case VIDEO -> properties.getMaxVideoBytes();
+          case AUDIO -> properties.getMaxAudioBytes();
+          default -> properties.getMaxImageBytes();
+        };
     if (size > max) {
       throw new BusinessException(
           ErrorCode.VALIDATION_ERROR, MessageConstants.CHAT_ATTACHMENT_TOO_LARGE);
@@ -192,16 +229,53 @@ public class ChatAttachmentStorageService {
     if (VIDEO_MIME_TYPES.contains(mimeType)) {
       return ChatMessageType.VIDEO;
     }
+    if (AUDIO_MIME_TYPES.contains(mimeType)) {
+      return ChatMessageType.AUDIO;
+    }
     throw new BusinessException(
         ErrorCode.VALIDATION_ERROR, MessageConstants.CHAT_ATTACHMENT_TYPE_NOT_ALLOWED);
   }
 
-  private String normalizeMimeType(String raw) {
-    if (!StringUtils.hasText(raw)) {
+  private boolean isAllowedMime(String mimeType) {
+    return IMAGE_MIME_TYPES.contains(mimeType)
+        || VIDEO_MIME_TYPES.contains(mimeType)
+        || AUDIO_MIME_TYPES.contains(mimeType);
+  }
+
+  private String normalizeMimeType(String raw, String originalFileName) {
+    String candidate = null;
+    if (StringUtils.hasText(raw)) {
+      candidate = raw.toLowerCase(Locale.ROOT).split(";")[0].trim();
+      candidate = MIME_ALIASES.getOrDefault(candidate, candidate);
+    }
+    if (!StringUtils.hasText(candidate) || !isAllowedMime(candidate)) {
+      String fromName = mimeFromFileName(originalFileName);
+      if (StringUtils.hasText(fromName)) {
+        candidate = fromName;
+      }
+    }
+    if (!StringUtils.hasText(candidate)) {
       throw new BusinessException(
           ErrorCode.VALIDATION_ERROR, MessageConstants.CHAT_ATTACHMENT_TYPE_NOT_ALLOWED);
     }
-    return raw.toLowerCase(Locale.ROOT).split(";")[0].trim();
+    if (!isAllowedMime(candidate)) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR, MessageConstants.CHAT_ATTACHMENT_TYPE_NOT_ALLOWED);
+    }
+    return candidate;
+  }
+
+  private static String mimeFromFileName(String originalFileName) {
+    if (!StringUtils.hasText(originalFileName)) {
+      return null;
+    }
+    String name = originalFileName.trim();
+    int dot = name.lastIndexOf('.');
+    if (dot < 0 || dot == name.length() - 1) {
+      return null;
+    }
+    String ext = name.substring(dot + 1).toLowerCase(Locale.ROOT);
+    return EXTENSION_MIME.get(ext);
   }
 
   private Path resolvePath(String storageKey) {

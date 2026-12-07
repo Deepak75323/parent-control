@@ -271,7 +271,7 @@ export interface ChatMessageReplyPreview {
   messageId: string;
   senderLabel: string;
   senderNickname?: string;
-  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO';
+  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO';
   bodyPreview: string;
   deleted: boolean;
 }
@@ -290,7 +290,7 @@ export interface ChatMessageItem {
   senderUserId: string;
   senderLabel: string;
   senderNickname?: string;
-  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO';
+  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO';
   body: string;
   attachmentUrl?: string | null;
   attachmentMimeType?: string | null;

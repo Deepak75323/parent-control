@@ -7,7 +7,7 @@ export type PipMediaView =
   | {kind: 'show'};
 
 type PipMediaInput = {
-  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO';
+  messageType?: 'TEXT' | 'IMAGE' | 'VIDEO' | 'AUDIO';
   ownMessage?: boolean;
   attachmentConsumed?: boolean;
   canViewAttachment?: boolean;
