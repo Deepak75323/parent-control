@@ -39,6 +39,7 @@ public final class ApiConstants {
   public static final String DEVICE_TAMPER_OFFLINE_PIN = DEVICE + "/tamper/offline-pin";
   public static final String DEVICE_TAMPER_ADMIN_DISABLED = DEVICE + "/tamper/admin-disabled";
   public static final String DEVICE_TIME_EXTENSION_REQUESTS = DEVICE + "/time-extension-requests";
+  public static final String DEVICE_RING_STOPPED = DEVICE + "/ring/stopped";
 
   /**
    * @deprecated prefer {@link #DEVICE_TAMPER_VERIFY}

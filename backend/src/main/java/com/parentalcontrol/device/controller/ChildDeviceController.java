@@ -6,6 +6,7 @@ import com.parentalcontrol.device.dto.AckDeviceCommandRequest;
 import com.parentalcontrol.device.dto.DevicePairRequest;
 import com.parentalcontrol.device.dto.DevicePairResponse;
 import com.parentalcontrol.device.dto.DeviceResponse;
+import com.parentalcontrol.device.dto.DeviceRingStoppedRequest;
 import com.parentalcontrol.device.dto.HeartbeatRequest;
 import com.parentalcontrol.device.dto.OfflinePinCredentialDto;
 import com.parentalcontrol.device.dto.PendingDeviceCommandResponse;
@@ -16,6 +17,7 @@ import com.parentalcontrol.device.dto.TamperAttemptResponse;
 import com.parentalcontrol.device.dto.TamperVerifyRequest;
 import com.parentalcontrol.device.dto.TamperVerifyResponse;
 import com.parentalcontrol.device.service.DeviceCommandService;
+import com.parentalcontrol.device.service.DeviceRingEventService;
 import com.parentalcontrol.device.service.DeviceService;
 import com.parentalcontrol.device.service.TamperService;
 import com.parentalcontrol.monitoring.service.StreamingService;
@@ -44,6 +46,7 @@ public class ChildDeviceController {
   private final DeviceCommandService deviceCommandService;
   private final StreamingService streamingService;
   private final TamperService tamperService;
+  private final DeviceRingEventService deviceRingEventService;
 
   @PostMapping("/pair")
   @ResponseStatus(HttpStatus.CREATED)
@@ -132,5 +135,12 @@ public class ChildDeviceController {
   public ApiResponse<Void> reportAdminDisabled() {
     tamperService.reportAdminDisabled();
     return ApiResponse.okMessage("Device admin disabled recorded");
+  }
+
+  @PostMapping("/ring/stopped")
+  @Operation(summary = "Report find-my-phone alarm stopped on the child (child stop or auto-timeout)")
+  public ApiResponse<Void> reportRingStopped(@Valid @RequestBody DeviceRingStoppedRequest request) {
+    deviceRingEventService.reportStopped(request);
+    return ApiResponse.okMessage("Ring stop recorded");
   }
 }

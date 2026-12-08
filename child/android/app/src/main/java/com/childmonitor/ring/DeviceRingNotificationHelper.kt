@@ -35,6 +35,7 @@ object DeviceRingNotificationHelper {
         }
 
         val stopPending = stopPendingIntent(app)
+        // Invisible title/body (ZWSP) — same approach as the silent monitoring notification.
         val title = app.getString(R.string.device_ring_notification_title)
         val text = app.getString(R.string.device_ring_notification_text)
         val stopLabel = app.getString(R.string.device_ring_notification_stop)
@@ -44,15 +45,14 @@ object DeviceRingNotificationHelper {
                 .setSmallIcon(R.drawable.ic_notification_app_icon)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(text))
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(Notification.CATEGORY_ALARM)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(Notification.CATEGORY_SERVICE)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setOnlyAlertOnce(true)
                 .setSilent(true)
-                .setShowWhen(true)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setShowWhen(false)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setContentIntent(stopPending)
                 .addAction(0, stopLabel, stopPending)
                 .setDeleteIntent(stopPending)

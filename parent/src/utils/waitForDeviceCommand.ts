@@ -53,15 +53,17 @@ export function showTimeCommandUserMessage(cmd: DeviceCommandSnapshot): string {
   );
 }
 
+/** Matches child DeviceRingPolicy.DURATION_MS. */
+export const DEVICE_RING_DURATION_MS = 30_000;
+
 export function ringCommandUserMessage(
   cmd: DeviceCommandSnapshot,
   action: 'RING' | 'STOP_RING',
 ): string {
   const status = (cmd.status ?? '').toUpperCase();
   if (status === 'COMPLETED') {
-    return action === 'STOP_RING'
-      ? 'Stop ring command sent — alarm silenced on the child phone.'
-      : 'Ring started on the child phone.';
+    // Success is shown via the ringing progress bar, not a toast.
+    return '';
   }
   if (status === 'FAILED') {
     return (

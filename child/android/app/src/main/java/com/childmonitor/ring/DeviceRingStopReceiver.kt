@@ -15,7 +15,7 @@ class DeviceRingStopReceiver : BroadcastReceiver() {
             return
         }
         Log.i(TAG, "stop requested from notification")
-        DeviceRingController.stop(context)
+        DeviceRingController.stop(context, DeviceRingStopReason.CHILD_STOPPED)
     }
 
     companion object {
