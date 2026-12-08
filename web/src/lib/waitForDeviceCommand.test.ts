@@ -1,5 +1,9 @@
 import {describe, expect, it, vi} from 'vitest';
-import {showTimeCommandUserMessage, waitForDeviceCommand} from './waitForDeviceCommand';
+import {
+  ringCommandUserMessage,
+  showTimeCommandUserMessage,
+  waitForDeviceCommand,
+} from './waitForDeviceCommand';
 
 describe('waitForDeviceCommand', () => {
   it('returns when command reaches FAILED', async () => {
@@ -33,5 +37,14 @@ describe('showTimeCommandUserMessage', () => {
         errorMessage: 'Notification permission is not given on the child device.',
       }),
     ).toContain('permission');
+  });
+});
+
+describe('ringCommandUserMessage', () => {
+  it('maps completed ring and stop-ring statuses', () => {
+    expect(ringCommandUserMessage({id: '1', status: 'COMPLETED'}, 'RING')).toContain('Ring started');
+    expect(ringCommandUserMessage({id: '1', status: 'COMPLETED'}, 'STOP_RING')).toContain(
+      'silenced',
+    );
   });
 });

@@ -1,15 +1,17 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {deviceApi, monitoringApi, showTimeNotificationApi} from '../api/services';
+import {deviceApi, deviceRingApi, monitoringApi, showTimeNotificationApi} from '../api/services';
 import {AppIcon} from '../components/AppIcon';
 import {LiveStreamPanel} from '../components/LiveStreamPanel';
 import {appDisplayName} from '../lib/appDisplayName';
 import {deviceInitials, isDevicePresentOnline} from '../lib/devicePresence';
 import {
+  ringCommandUserMessage,
   showTimeCommandUserMessage,
   waitForDeviceCommand,
 } from '../lib/waitForDeviceCommand';
 import {isAxiosError} from 'axios';
+import {useConfirmDialog} from '../hooks/useConfirmDialog';
 import type {
   DeviceSummary,
   InstalledAppItem,
@@ -49,6 +51,10 @@ export function DeviceDetailPage() {
   const [timeNotifBusy, setTimeNotifBusy] = useState(false);
   const [timeNotifNotice, setTimeNotifNotice] = useState<string | null>(null);
   const [showTimeEnabled, setShowTimeEnabled] = useState(true);
+  const [ringEnabled, setRingEnabled] = useState(true);
+  const [ringBusy, setRingBusy] = useState(false);
+  const [ringNotice, setRingNotice] = useState<string | null>(null);
+  const {confirm, dialog: confirmDialog} = useConfirmDialog(ringBusy || timeNotifBusy);
   const live = useRealtimeStore(s => s.deviceStatuses[deviceId]);
   const liveNotifs = useRealtimeStore(s => s.liveNotifications);
   const liveLoc = useRealtimeStore(s => s.liveLocations[deviceId]);
@@ -182,7 +188,21 @@ export function DeviceDetailPage() {
       .status()
       .then(res => setShowTimeEnabled(Boolean(res.data.data?.enabled)))
       .catch(() => setShowTimeEnabled(true));
+    void deviceRingApi
+      .status()
+      .then(res => setRingEnabled(Boolean(res.data.data?.enabled)))
+      .catch(() => setRingEnabled(true));
   }, []);
+
+  function commandApiMessage(err: unknown): string | null {
+    return isAxiosError(err) &&
+      typeof err.response?.data === 'object' &&
+      err.response.data &&
+      'message' in err.response.data &&
+      typeof (err.response.data as {message?: unknown}).message === 'string'
+      ? (err.response.data as {message: string}).message
+      : null;
+  }
 
   const sendShowTimeNotification = async () => {
     if (!deviceId || timeNotifBusy) {
@@ -211,20 +231,70 @@ export function DeviceDetailPage() {
       );
       setTimeNotifNotice(showTimeCommandUserMessage(result));
     } catch (err) {
-      const apiMessage =
-        isAxiosError(err) &&
-        typeof err.response?.data === 'object' &&
-        err.response.data &&
-        'message' in err.response.data &&
-        typeof (err.response.data as {message?: unknown}).message === 'string'
-          ? (err.response.data as {message: string}).message
-          : null;
       setTimeNotifNotice(
-        apiMessage ||
+        commandApiMessage(err) ||
           'Could not send time notification. Check Settings and that the child is online.',
       );
     } finally {
       setTimeNotifBusy(false);
+    }
+  };
+
+  const sendRingCommand = async (commandType: 'RING' | 'STOP_RING') => {
+    if (!deviceId || ringBusy) {
+      return;
+    }
+    setRingBusy(true);
+    setRingNotice(null);
+    try {
+      const sent = await deviceApi.sendCommand(deviceId, commandType);
+      const commandId = sent.data.data?.id;
+      if (!commandId) {
+        setRingNotice(`${commandType === 'RING' ? 'Ring' : 'Stop ring'} queued.`);
+        return;
+      }
+      setRingNotice('Waiting for the child phone…');
+      const result = await waitForDeviceCommand(
+        async id => {
+          const res = await deviceApi.getCommand(deviceId, id);
+          return {
+            id: res.data.data?.id ?? id,
+            status: res.data.data?.status ?? 'PENDING',
+            errorMessage: res.data.data?.errorMessage,
+          };
+        },
+        commandId,
+      );
+      setRingNotice(ringCommandUserMessage(result, commandType));
+    } catch (err) {
+      setRingNotice(
+        commandApiMessage(err) ||
+          'Could not send ring command. Check Settings and that the child is online.',
+      );
+    } finally {
+      setRingBusy(false);
+    }
+  };
+
+  const confirmRingDevice = async () => {
+    const ok = await confirm({
+      title: 'Ring device',
+      message: 'Play a loud alarm on the child phone?',
+      confirmLabel: 'Ring',
+    });
+    if (ok) {
+      await sendRingCommand('RING');
+    }
+  };
+
+  const confirmStopRing = async () => {
+    const ok = await confirm({
+      title: 'Stop ring?',
+      message: 'Silence the alarm now?',
+      confirmLabel: 'Stop',
+    });
+    if (ok) {
+      await sendRingCommand('STOP_RING');
     }
   };
 
@@ -289,9 +359,32 @@ export function DeviceDetailPage() {
                     {timeNotifBusy ? 'Waiting…' : 'Show time on child'}
                   </button>
                 ) : null}
+                {!revoked && ringEnabled ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={ringBusy}
+                      onClick={() => void confirmRingDevice()}>
+                      {ringBusy ? 'Waiting…' : 'Ring device'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn ghost"
+                      disabled={ringBusy}
+                      onClick={() => void confirmStopRing()}>
+                      Stop ring
+                    </button>
+                  </>
+                ) : null}
                 {!revoked && !showTimeEnabled ? (
                   <Link className="btn ghost" to="/settings">
                     Enable Show time in Settings
+                  </Link>
+                ) : null}
+                {!revoked && !ringEnabled ? (
+                  <Link className="btn ghost" to="/settings">
+                    Enable Ring device in Settings
                   </Link>
                 ) : null}
                 {!revoked ? (
@@ -301,8 +394,10 @@ export function DeviceDetailPage() {
                 ) : null}
               </div>
               {timeNotifNotice ? <p className="muted tiny">{timeNotifNotice}</p> : null}
+              {ringNotice ? <p className="muted tiny">{ringNotice}</p> : null}
             </div>
           </div>
+          {confirmDialog}
 
           <LiveStreamPanel deviceId={merged.id} deviceName={merged.deviceName} />
 

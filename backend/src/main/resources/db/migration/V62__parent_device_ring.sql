@@ -1,0 +1,2 @@
+ALTER TABLE parent_profiles
+    ADD COLUMN IF NOT EXISTS device_ring_enabled BOOLEAN NOT NULL DEFAULT TRUE;

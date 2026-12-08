@@ -67,6 +67,8 @@ export const ApiPaths = {
   PARENT_SHARE_PRESENCE_STATUS: `${V1}/parent/share-presence/status`,
   PARENT_SHOW_TIME_NOTIFICATION: `${V1}/parent/show-time-notification`,
   PARENT_SHOW_TIME_NOTIFICATION_STATUS: `${V1}/parent/show-time-notification/status`,
+  PARENT_DEVICE_RING: `${V1}/parent/device-ring`,
+  PARENT_DEVICE_RING_STATUS: `${V1}/parent/device-ring/status`,
 
   PORTAL_STATUS: `${V1}/portal/status`,
   PORTAL_CONTROL: `${V1}/portal/control`,
