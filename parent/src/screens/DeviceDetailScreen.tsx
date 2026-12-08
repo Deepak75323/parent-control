@@ -49,6 +49,7 @@ import {usePresenceClock} from '../hooks/usePresenceClock';
 import {track} from '../services/telemetry';
 import {TelemetryEvents} from '../services/telemetryEvents';
 import {appAlert} from '../utils/appAlert';
+import {DEVICE_RING_DURATION_MS} from '../utils/waitForDeviceCommand';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'DeviceDetail'>;
 
@@ -98,6 +99,10 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   const [ringPinVisible, setRingPinVisible] = useState(false);
   const [ringPin, setRingPin] = useState('');
   const [ringPinConfigured, setRingPinConfigured] = useState(true);
+  const [ringActive, setRingActive] = useState(false);
+  const [ringProgress, setRingProgress] = useState(0);
+  const [ringStatusNote, setRingStatusNote] = useState<string | null>(null);
+  const ringStartedAtRef = React.useRef<number | null>(null);
   const [revokeVisible, setRevokeVisible] = useState(false);
   const [revokePassword, setRevokePassword] = useState('');
   const [setupAgainVisible, setSetupAgainVisible] = useState(false);
@@ -111,7 +116,53 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   const deviceListVersion = useRealtimeStore(s => s.deviceListVersion);
   const setPendingPairingCode = useRealtimeStore(s => s.setPendingPairingCode);
   const pendingPairingCode = useRealtimeStore(s => s.pendingPairingCode);
+  const ringEvent = useRealtimeStore(s => s.deviceRingEvents[deviceId]);
+  const clearDeviceRingEvent = useRealtimeStore(s => s.clearDeviceRingEvent);
   const presenceNowMs = usePresenceClock(15_000);
+
+  const clearRingProgress = useCallback(() => {
+    ringStartedAtRef.current = null;
+    setRingActive(false);
+    setRingProgress(0);
+  }, []);
+
+  const beginRingProgress = useCallback(() => {
+    ringStartedAtRef.current = Date.now();
+    setRingActive(true);
+    setRingProgress(0);
+    setRingStatusNote(null);
+  }, []);
+
+  useEffect(() => {
+    if (!ringActive || ringStartedAtRef.current == null) {
+      return;
+    }
+    const startedAt = ringStartedAtRef.current;
+    const tick = () => {
+      const elapsed = Date.now() - startedAt;
+      const pct = Math.min(100, (elapsed / DEVICE_RING_DURATION_MS) * 100);
+      setRingProgress(pct);
+      if (elapsed >= DEVICE_RING_DURATION_MS) {
+        clearRingProgress();
+      }
+    };
+    tick();
+    const id = setInterval(tick, 200);
+    return () => clearInterval(id);
+  }, [ringActive, clearRingProgress]);
+
+  useEffect(() => {
+    if (!ringEvent || ringEvent.state !== 'STOPPED') {
+      return;
+    }
+    clearRingProgress();
+    if ((ringEvent.reason ?? '').toUpperCase() === 'CHILD_STOPPED') {
+      setRingStatusNote('Stopped by child');
+    } else {
+      setRingStatusNote(null);
+    }
+    clearDeviceRingEvent(deviceId);
+  }, [ringEvent, clearRingProgress, clearDeviceRingEvent, deviceId]);
 
   useEffect(() => {
     if (!pendingPairingCode) {
@@ -188,7 +239,13 @@ export function DeviceDetailScreen({navigation, route}: Props) {
 
       const commandId = sent.data.data?.id;
       if (!commandId) {
-        appAlert('Sent', `${label} queued`);
+        if (cmd === 'RING') {
+          beginRingProgress();
+        } else if (cmd === 'STOP_RING') {
+          clearRingProgress();
+        } else {
+          appAlert('Sent', `${label} queued`);
+        }
         return true;
       }
       const {
@@ -205,14 +262,22 @@ export function DeviceDetailScreen({navigation, route}: Props) {
         };
       }, commandId);
       const status = (result.status ?? '').toUpperCase();
-      const message =
-        cmd === 'RING' || cmd === 'STOP_RING'
-          ? ringCommandUserMessage(result, cmd)
-          : showTimeCommandUserMessage(result);
-      const failTitle =
-        cmd === 'RING' || cmd === 'STOP_RING' ? 'Not rung' : 'Not shown';
+      if (cmd === 'RING' || cmd === 'STOP_RING') {
+        const message = ringCommandUserMessage(result, cmd);
+        if (status === 'COMPLETED') {
+          if (cmd === 'RING') {
+            beginRingProgress();
+          } else {
+            clearRingProgress();
+          }
+          return true;
+        }
+        appAlert(status === 'FAILED' ? 'Not rung' : 'Pending', message || 'Try again.');
+        return false;
+      }
+      const message = showTimeCommandUserMessage(result);
       appAlert(
-        status === 'COMPLETED' ? 'Done' : status === 'FAILED' ? failTitle : 'Pending',
+        status === 'COMPLETED' ? 'Done' : status === 'FAILED' ? 'Not shown' : 'Pending',
         message,
       );
       return status === 'COMPLETED';
@@ -648,6 +713,16 @@ export function DeviceDetailScreen({navigation, route}: Props) {
                         <Text style={sc.quickActionSub}>Silence an alarm already playing</Text>
                       </View>
                     </Pressable>
+                    {ringActive ? (
+                      <View style={sc.ringProgressWrap}>
+                        <View style={sc.ringProgressTrack}>
+                          <View style={[sc.ringProgressFill, {width: `${ringProgress}%`}]} />
+                        </View>
+                      </View>
+                    ) : null}
+                    {ringStatusNote ? (
+                      <Text style={sc.ringStatusNote}>{ringStatusNote}</Text>
+                    ) : null}
                   </>
                 ) : null}
               </View>
@@ -1029,6 +1104,23 @@ const sc = StyleSheet.create({
   quickActionTextCol: {flex: 1},
   quickActionLabel: {...Typography.cardTitle, fontSize: 16},
   quickActionSub: {...Typography.smallLabel, color: Colors.textSecondary, marginTop: 2, lineHeight: 18},
+  ringProgressWrap: {marginTop: 12},
+  ringProgressTrack: {
+    height: 6,
+    borderRadius: 999,
+    backgroundColor: Colors.border,
+    overflow: 'hidden',
+  },
+  ringProgressFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: Colors.primaryContainer,
+  },
+  ringStatusNote: {
+    ...Typography.smallLabel,
+    color: Colors.textSecondary,
+    marginTop: 8,
+  },
   liveViewHint: {
     ...Typography.smallLabel,
     color: Colors.textSecondary,

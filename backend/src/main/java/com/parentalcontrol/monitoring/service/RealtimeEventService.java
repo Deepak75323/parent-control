@@ -232,6 +232,28 @@ public class RealtimeEventService {
     messagingTemplate.convertAndSendToUser(parentUserId.toString(), "/queue/alerts", alert);
   }
 
+  /** Find-my-phone ring lifecycle for parents (e.g. child silenced the alarm). */
+  public void publishDeviceRingState(Device device, String state, String reason) {
+    Map<String, Object> event =
+        Map.of(
+            "deviceId",
+            device.getId().toString(),
+            "deviceName",
+            device.getDeviceName() == null ? "" : device.getDeviceName(),
+            "state",
+            state,
+            "reason",
+            reason,
+            "at",
+            java.time.Instant.now().toString());
+    parentUserResolver
+        .resolveParentUserId(device)
+        .ifPresent(
+            parentUserId ->
+                messagingTemplate.convertAndSendToUser(
+                    parentUserId.toString(), "/queue/device-ring", event));
+  }
+
   public void publishPolicyUpdated(UUID parentUserId, UUID deviceId, String policyVersion) {
     var event =
         Map.of(

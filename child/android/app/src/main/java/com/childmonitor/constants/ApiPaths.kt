@@ -24,6 +24,7 @@ object ApiPaths {
     const val DEVICE_TELEMETRY_BATCH = "$DEVICE/telemetry/batch"
     const val DEVICE_ANALYTICS_BATCH = "$DEVICE/analytics/batch"
     const val DEVICE_TIME_EXTENSION_REQUESTS = "$DEVICE/time-extension-requests"
+    const val DEVICE_RING_STOPPED = "$DEVICE/ring/stopped"
 
     const val CHILD_POLICIES = "$V1/child/policies"
     const val CHILD_POLICIES_ACK = "$CHILD_POLICIES/ack"

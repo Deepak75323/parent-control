@@ -803,6 +803,25 @@ h2 {
   box-shadow: var(--elevation-3);
 }
 
+.ring-progress {
+  margin-top: 10px;
+  max-width: 280px;
+}
+
+.ring-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--gp-border-light) 80%, transparent);
+  overflow: hidden;
+}
+
+.ring-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--gp-accent, #2f6fed);
+  transition: width 0.2s linear;
+}
+
 .confirm-dialog-title {
   margin: 0 0 10px;
   font-size: 18px;

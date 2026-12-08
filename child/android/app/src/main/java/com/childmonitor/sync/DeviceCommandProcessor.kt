@@ -338,7 +338,10 @@ object DeviceCommandProcessor {
                 }
                 "RING" -> DeviceRingController.start(context)
                 "STOP_RING" -> {
-                    DeviceRingController.stop(context)
+                    DeviceRingController.stop(
+                        context,
+                        com.childmonitor.ring.DeviceRingStopReason.PARENT_STOP,
+                    )
                     true
                 }
                 "SHOW_TIME_NOTIFICATION" -> {
