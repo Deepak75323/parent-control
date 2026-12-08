@@ -21,6 +21,7 @@ import {
   timeExtensionApi,
   TimeExtensionRequestItem,
   deviceRingApi,
+  parentPinApi,
   showTimeNotificationApi,
 } from '../services/api';
 import {useRealtimeStore} from '../store/realtimeStore';
@@ -94,6 +95,9 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   const [commandLoading, setCommandLoading] = useState(false);
   const [showTimeEnabled, setShowTimeEnabled] = useState(true);
   const [ringEnabled, setRingEnabled] = useState(true);
+  const [ringPinVisible, setRingPinVisible] = useState(false);
+  const [ringPin, setRingPin] = useState('');
+  const [ringPinConfigured, setRingPinConfigured] = useState(true);
   const [revokeVisible, setRevokeVisible] = useState(false);
   const [revokePassword, setRevokePassword] = useState('');
   const [setupAgainVisible, setSetupAgainVisible] = useState(false);
@@ -170,10 +174,11 @@ export function DeviceDetailScreen({navigation, route}: Props) {
     label: string,
     password?: string,
     payload?: Record<string, unknown>,
+    parentPin?: string,
   ): Promise<boolean> => {
     setCommandLoading(true);
     try {
-      const sent = await deviceApi.sendCommand(deviceId, cmd, payload, undefined, password);
+      const sent = await deviceApi.sendCommand(deviceId, cmd, payload, parentPin, password);
       if (cmd === 'REVOKE_MONITORING') {
         track(TelemetryEvents.DEVICE_REVOKE);
         appAlert('Sent', `${label} command sent`);
@@ -226,16 +231,31 @@ export function DeviceDetailScreen({navigation, route}: Props) {
     void sendCommand('SHOW_TIME_NOTIFICATION', 'Show time on child');
   };
 
-  const confirmRingDevice = () => {
-    appAlert('Ring device', 'Play a loud alarm?', [
-      {text: 'Cancel', style: 'cancel'},
-      {
-        text: 'Ring',
-        onPress: () => {
-          void sendCommand('RING', 'Ring device');
-        },
-      },
-    ]);
+  const openRingPinDialog = () => {
+    setRingPin('');
+    setRingPinConfigured(true);
+    setRingPinVisible(true);
+    void parentPinApi
+      .status()
+      .then(res => {
+        const configured = Boolean(res.data.data?.pinConfigured);
+        setRingPinConfigured(configured);
+        if (!configured) {
+          setRingPinVisible(false);
+          appAlert(
+            'Set parent password first',
+            'Go to Settings → Parent password, then try Ring device again.',
+            [
+              {text: 'Cancel', style: 'cancel'},
+              {text: 'Open settings', onPress: () => navigation.navigate('ParentPin')},
+            ],
+          );
+        }
+      })
+      .catch(() => {
+        setRingPinVisible(false);
+        appAlert('Error', 'Couldn’t check parent password. Try again.');
+      });
   };
 
   const confirmStopRing = () => {
@@ -608,13 +628,13 @@ export function DeviceDetailScreen({navigation, route}: Props) {
                         showTimeEnabled ? {marginTop: 10} : null,
                         commandLoading && {opacity: 0.7},
                       ]}
-                      onPress={confirmRingDevice}
+                      onPress={openRingPinDialog}
                       disabled={commandLoading || revoked}>
                       <Text style={sc.quickActionIcon}>🔔</Text>
                       <View style={sc.quickActionTextCol}>
                         <Text style={sc.quickActionLabel}>Ring device</Text>
                         <Text style={sc.quickActionSub}>
-                          Plays a loud find-my-phone alarm on the child phone (~30s)
+                          Requires parent password · loud alarm on the child phone (~30s)
                         </Text>
                       </View>
                     </Pressable>
@@ -698,6 +718,33 @@ export function DeviceDetailScreen({navigation, route}: Props) {
           </View>
         </View>
       </Modal>
+
+      <ConfirmModal
+        visible={ringPinVisible && ringPinConfigured}
+        title="Ring device"
+        body="Enter your parent password to play a loud alarm on the child phone."
+        confirmLabel="Ring"
+        loading={commandLoading}
+        passwordValue={ringPin}
+        onPasswordChange={setRingPin}
+        passwordPlaceholder="Parent password"
+        onCancel={() => {
+          setRingPinVisible(false);
+          setRingPin('');
+        }}
+        onConfirm={async () => {
+          const pin = ringPin.trim();
+          if (!pin) {
+            appAlert('Password required', 'Enter your parent password to ring the device.');
+            return;
+          }
+          const ok = await sendCommand('RING', 'Ring device', undefined, undefined, pin);
+          if (ok) {
+            setRingPinVisible(false);
+            setRingPin('');
+          }
+        }}
+      />
 
       <ConfirmModal
         visible={revokeVisible}
