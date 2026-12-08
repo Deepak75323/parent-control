@@ -278,6 +278,9 @@ public final class MessageConstants {
   public static final String SHOW_TIME_NOTIFICATION_PERMISSION_DENIED_ON_CHILD =
       "Notification permission is not given on the child device.";
 
+  public static final String DEVICE_RING_DISABLED_IN_SETTINGS =
+      "Ring device is disabled in Settings. Enable it to play an alarm on the child phone.";
+
   public static final String SERVICE_TEMPORARILY_UNAVAILABLE = "Service temporarily unavailable";
 
   public static final String SESSION_DOES_NOT_BELONG_TO_SIGNALING_ROOM =

@@ -104,6 +104,7 @@ public final class ApiConstants {
   public static final String PARENT_SHARE_PRESENCE = PARENT + "/share-presence";
   public static final String PARENT_SHOW_TIME_NOTIFICATION =
       PARENT + "/show-time-notification";
+  public static final String PARENT_DEVICE_RING = PARENT + "/device-ring";
   public static final String PARENT_FRIENDS = PARENT + "/friends";
   public static final String PARENT_ANALYTICS = PARENT + "/analytics";
   public static final String PARENT_ANALYTICS_ANT = PARENT_ANALYTICS + "/**";

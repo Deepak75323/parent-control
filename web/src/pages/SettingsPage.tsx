@@ -10,6 +10,7 @@ import {
   readReceiptsApi,
   sharePresenceApi,
   showTimeNotificationApi,
+  deviceRingApi,
   type PortalControl,
 } from '../api/services';
 import {useAuthStore} from '../auth/authStore';
@@ -52,6 +53,8 @@ export function SettingsPage() {
   const [sharePresenceMsg, setSharePresenceMsg] = useState<string | null>(null);
   const [showTimeEnabled, setShowTimeEnabled] = useState(true);
   const [showTimeMsg, setShowTimeMsg] = useState<string | null>(null);
+  const [ringEnabled, setRingEnabled] = useState(true);
+  const [ringMsg, setRingMsg] = useState<string | null>(null);
   const [portalControl, setPortalControl] = useState<PortalControl | null>(null);
   const [portalMsg, setPortalMsg] = useState<string | null>(null);
   const [portalPassword, setPortalPassword] = useState('');
@@ -68,16 +71,25 @@ export function SettingsPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [pinRes, deletedPinRes, handleRes, receiptsRes, presenceRes, showTimeRes, portalRes] =
-        await Promise.all([
-          parentPinApi.status(),
-          deletedMessagesPinApi.status(),
-          familyHandleApi.status(),
-          readReceiptsApi.status(),
-          sharePresenceApi.status(),
-          showTimeNotificationApi.status(),
-          portalApi.control().catch(() => null),
-        ]);
+      const [
+        pinRes,
+        deletedPinRes,
+        handleRes,
+        receiptsRes,
+        presenceRes,
+        showTimeRes,
+        ringRes,
+        portalRes,
+      ] = await Promise.all([
+        parentPinApi.status(),
+        deletedMessagesPinApi.status(),
+        familyHandleApi.status(),
+        readReceiptsApi.status(),
+        sharePresenceApi.status(),
+        showTimeNotificationApi.status(),
+        deviceRingApi.status(),
+        portalApi.control().catch(() => null),
+      ]);
       setPinConfigured(Boolean(pinRes.data.data?.pinConfigured));
       setDeletedPinConfigured(Boolean(deletedPinRes.data.data?.pinConfigured));
       setHandle(handleRes.data.data?.familyHandle ?? '');
@@ -89,6 +101,7 @@ export function SettingsPage() {
       setReadReceiptsEnabled(receiptsRes.data.data?.enabled !== false);
       setSharePresenceEnabled(presenceRes.data.data?.enabled !== false);
       setShowTimeEnabled(showTimeRes.data.data?.enabled !== false);
+      setRingEnabled(ringRes.data.data?.enabled !== false);
       setPortalControl(portalRes?.data.data ?? null);
     } catch {
       setError('Failed to load settings');
@@ -267,6 +280,26 @@ export function SettingsPage() {
       );
     } catch {
       setShowTimeMsg('Could not update show time setting');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const onToggleRing = async () => {
+    const next = !ringEnabled;
+    setBusy(true);
+    setRingMsg(null);
+    try {
+      const {data} = await deviceRingApi.setEnabled(next);
+      const enabled = data.data?.enabled !== false;
+      setRingEnabled(enabled);
+      setRingMsg(
+        enabled
+          ? 'Ring device is on — you can play a find-my-phone alarm from device detail.'
+          : 'Ring device is off.',
+      );
+    } catch {
+      setRingMsg('Could not update ring device setting');
     } finally {
       setBusy(false);
     }
@@ -644,6 +677,24 @@ export function SettingsPage() {
           </button>
         </div>
         {showTimeMsg ? <p className="muted">{showTimeMsg}</p> : null}
+      </div>
+
+      <div className="card">
+        <h2>Ring device</h2>
+        <p className="muted">
+          When on, you can play a loud find-my-phone alarm on the child phone from device detail.
+          Stop ring still works if an alarm is already playing after you turn this off.
+        </p>
+        <div className="btn-row">
+          <button
+            type="button"
+            className={`btn ${ringEnabled ? 'primary' : 'ghost'}`}
+            disabled={busy}
+            onClick={() => void onToggleRing()}>
+            {ringEnabled ? 'Ring device: On' : 'Ring device: Off'}
+          </button>
+        </div>
+        {ringMsg ? <p className="muted">{ringMsg}</p> : null}
       </div>
 
       {portalControl?.canControl || portalControl?.canShare ? (

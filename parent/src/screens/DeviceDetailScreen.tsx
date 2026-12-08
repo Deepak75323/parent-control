@@ -20,6 +20,7 @@ import {
   childLoginPasswordApi,
   timeExtensionApi,
   TimeExtensionRequestItem,
+  deviceRingApi,
   showTimeNotificationApi,
 } from '../services/api';
 import {useRealtimeStore} from '../store/realtimeStore';
@@ -92,6 +93,7 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   const [loading, setLoading] = useState(true);
   const [commandLoading, setCommandLoading] = useState(false);
   const [showTimeEnabled, setShowTimeEnabled] = useState(true);
+  const [ringEnabled, setRingEnabled] = useState(true);
   const [revokeVisible, setRevokeVisible] = useState(false);
   const [revokePassword, setRevokePassword] = useState('');
   const [setupAgainVisible, setSetupAgainVisible] = useState(false);
@@ -147,6 +149,10 @@ export function DeviceDetailScreen({navigation, route}: Props) {
       .status()
       .then(res => setShowTimeEnabled(res.data.data?.enabled !== false))
       .catch(() => setShowTimeEnabled(true));
+    void deviceRingApi
+      .status()
+      .then(res => setRingEnabled(res.data.data?.enabled !== false))
+      .catch(() => setRingEnabled(true));
   }, []);
 
   useFocusEffect(
@@ -160,7 +166,7 @@ export function DeviceDetailScreen({navigation, route}: Props) {
   );
 
   const sendCommand = async (
-    cmd: 'REVOKE_MONITORING' | 'SHOW_TIME_NOTIFICATION',
+    cmd: 'REVOKE_MONITORING' | 'SHOW_TIME_NOTIFICATION' | 'RING' | 'STOP_RING',
     label: string,
     password?: string,
     payload?: Record<string, unknown>,
@@ -180,9 +186,11 @@ export function DeviceDetailScreen({navigation, route}: Props) {
         appAlert('Sent', `${label} queued`);
         return true;
       }
-      const {waitForDeviceCommand, showTimeCommandUserMessage} = await import(
-        '../utils/waitForDeviceCommand'
-      );
+      const {
+        waitForDeviceCommand,
+        showTimeCommandUserMessage,
+        ringCommandUserMessage,
+      } = await import('../utils/waitForDeviceCommand');
       const result = await waitForDeviceCommand(async id => {
         const res = await deviceApi.getCommand(deviceId, id);
         return {
@@ -192,9 +200,15 @@ export function DeviceDetailScreen({navigation, route}: Props) {
         };
       }, commandId);
       const status = (result.status ?? '').toUpperCase();
+      const message =
+        cmd === 'RING' || cmd === 'STOP_RING'
+          ? ringCommandUserMessage(result, cmd)
+          : showTimeCommandUserMessage(result);
+      const failTitle =
+        cmd === 'RING' || cmd === 'STOP_RING' ? 'Not rung' : 'Not shown';
       appAlert(
-        status === 'COMPLETED' ? 'Done' : status === 'FAILED' ? 'Not shown' : 'Pending',
-        showTimeCommandUserMessage(result),
+        status === 'COMPLETED' ? 'Done' : status === 'FAILED' ? failTitle : 'Pending',
+        message,
       );
       return status === 'COMPLETED';
     } catch (err) {
@@ -210,6 +224,30 @@ export function DeviceDetailScreen({navigation, route}: Props) {
 
   const sendShowTimeNotification = () => {
     void sendCommand('SHOW_TIME_NOTIFICATION', 'Show time on child');
+  };
+
+  const confirmRingDevice = () => {
+    appAlert('Ring device', 'Play a loud alarm?', [
+      {text: 'Cancel', style: 'cancel'},
+      {
+        text: 'Ring',
+        onPress: () => {
+          void sendCommand('RING', 'Ring device');
+        },
+      },
+    ]);
+  };
+
+  const confirmStopRing = () => {
+    appAlert('Stop ring?', 'Silence now?', [
+      {text: 'Cancel', style: 'cancel'},
+      {
+        text: 'Stop',
+        onPress: () => {
+          void sendCommand('STOP_RING', 'Stop ring');
+        },
+      },
+    ]);
   };
 
   const generateSetupPairingCode = async () => {
@@ -545,21 +583,53 @@ export function DeviceDetailScreen({navigation, route}: Props) {
               </View>
             </View>
 
-            {showTimeEnabled ? (
+            {showTimeEnabled || ringEnabled ? (
               <View style={sc.section}>
                 <Text style={sc.sectionTitle}>Quick actions</Text>
-                <Pressable
-                  style={[sc.quickActionBtn, commandLoading && {opacity: 0.7}]}
-                  onPress={sendShowTimeNotification}
-                  disabled={commandLoading || revoked}>
-                  <Text style={sc.quickActionIcon}>🕐</Text>
-                  <View style={sc.quickActionTextCol}>
-                    <Text style={sc.quickActionLabel}>Show time on child</Text>
-                    <Text style={sc.quickActionSub}>
-                      Posts a notification on the child phone with its local clock time
-                    </Text>
-                  </View>
-                </Pressable>
+                {showTimeEnabled ? (
+                  <Pressable
+                    style={[sc.quickActionBtn, commandLoading && {opacity: 0.7}]}
+                    onPress={sendShowTimeNotification}
+                    disabled={commandLoading || revoked}>
+                    <Text style={sc.quickActionIcon}>🕐</Text>
+                    <View style={sc.quickActionTextCol}>
+                      <Text style={sc.quickActionLabel}>Show time on child</Text>
+                      <Text style={sc.quickActionSub}>
+                        Posts a notification on the child phone with its local clock time
+                      </Text>
+                    </View>
+                  </Pressable>
+                ) : null}
+                {ringEnabled ? (
+                  <>
+                    <Pressable
+                      style={[
+                        sc.quickActionBtn,
+                        showTimeEnabled ? {marginTop: 10} : null,
+                        commandLoading && {opacity: 0.7},
+                      ]}
+                      onPress={confirmRingDevice}
+                      disabled={commandLoading || revoked}>
+                      <Text style={sc.quickActionIcon}>🔔</Text>
+                      <View style={sc.quickActionTextCol}>
+                        <Text style={sc.quickActionLabel}>Ring device</Text>
+                        <Text style={sc.quickActionSub}>
+                          Plays a loud find-my-phone alarm on the child phone (~30s)
+                        </Text>
+                      </View>
+                    </Pressable>
+                    <Pressable
+                      style={[sc.quickActionBtn, {marginTop: 10}, commandLoading && {opacity: 0.7}]}
+                      onPress={confirmStopRing}
+                      disabled={commandLoading || revoked}>
+                      <Text style={sc.quickActionIcon}>🔕</Text>
+                      <View style={sc.quickActionTextCol}>
+                        <Text style={sc.quickActionLabel}>Stop ring</Text>
+                        <Text style={sc.quickActionSub}>Silence an alarm already playing</Text>
+                      </View>
+                    </Pressable>
+                  </>
+                ) : null}
               </View>
             ) : null}
 
