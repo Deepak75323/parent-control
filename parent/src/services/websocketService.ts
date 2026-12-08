@@ -96,6 +96,25 @@ export function connectWebSocket(): void {
         resubscribeSignalingRooms(client);
       }
 
+      client?.subscribe('/user/queue/device-ring', msg => {
+        const event = parseJson<{
+          deviceId: string;
+          state?: string;
+          reason?: string;
+          at?: string;
+        }>(msg);
+        const deviceId = String(event.deviceId ?? '');
+        if (!deviceId) {
+          return;
+        }
+        useRealtimeStore.getState().pushDeviceRingEvent({
+          deviceId,
+          state: String(event.state ?? 'STOPPED'),
+          reason: event.reason,
+          at: event.at,
+        });
+      });
+
       client?.subscribe('/user/queue/device-status', msg => {
         const event = parseJson<{
           deviceId: string;

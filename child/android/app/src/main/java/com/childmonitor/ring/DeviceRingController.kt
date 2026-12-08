@@ -13,7 +13,7 @@ import android.util.Log
 /**
  * Plays a looping alarm-style sound so a parent can locate a misplaced child phone.
  * Auto-stops after [DeviceRingPolicy.DURATION_MS]; a new start restarts the timer.
- * Shows an ongoing notification with a Stop alarm action while playing.
+ * Shows an ongoing notification with a Stop action while playing (invisible title/body).
  */
 object DeviceRingController {
 
@@ -24,12 +24,14 @@ object DeviceRingController {
     private var wakeLock: PowerManager.WakeLock? = null
     private var stopRunnable: Runnable? = null
     private var savedAlarmVolume: Int = -1
+    private var playing: Boolean = false
 
     @Synchronized
     fun start(context: Context): Boolean {
         val app = context.applicationContext
         if (DeviceRingPolicy.shouldRestartIfAlreadyPlaying()) {
-            stopInternal(app, restoreVolume = true)
+            // Restarting for a new RING — do not report the previous play as a user stop.
+            stopInternal(app, restoreVolume = true, reportReason = null)
         }
 
         return try {
@@ -62,6 +64,7 @@ object DeviceRingController {
                 start()
             }
             player = mp
+            playing = true
 
             val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
             @Suppress("DEPRECATION")
@@ -71,7 +74,7 @@ object DeviceRingController {
                     acquire(DeviceRingPolicy.wakeLockTimeoutMs())
                 }
 
-            val stop = Runnable { stop(app) }
+            val stop = Runnable { stop(app, DeviceRingStopReason.AUTO_TIMEOUT) }
             stopRunnable = stop
             mainHandler.postDelayed(stop, DeviceRingPolicy.DURATION_MS)
             DeviceRingNotificationHelper.show(app)
@@ -79,19 +82,25 @@ object DeviceRingController {
             true
         } catch (e: Exception) {
             Log.e(TAG, "ring start failed", e)
-            stopInternal(app, restoreVolume = true)
+            stopInternal(app, restoreVolume = true, reportReason = null)
             false
         }
     }
 
     @Synchronized
-    fun stop(context: Context) {
-        stopInternal(context.applicationContext, restoreVolume = true)
+    fun stop(context: Context, reason: DeviceRingStopReason = DeviceRingStopReason.PARENT_STOP) {
+        stopInternal(context.applicationContext, restoreVolume = true, reportReason = reason)
     }
 
-    private fun stopInternal(app: Context, restoreVolume: Boolean) {
+    private fun stopInternal(
+        app: Context,
+        restoreVolume: Boolean,
+        reportReason: DeviceRingStopReason?,
+    ) {
+        val wasPlaying = playing
         stopRunnable?.let { mainHandler.removeCallbacks(it) }
         stopRunnable = null
+        playing = false
 
         try {
             player?.let { mp ->
@@ -123,5 +132,9 @@ object DeviceRingController {
         }
 
         DeviceRingNotificationHelper.cancel(app)
+
+        if (wasPlaying && reportReason != null) {
+            DeviceRingReporter.reportStopped(app, reportReason)
+        }
     }
 }

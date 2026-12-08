@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useState} from 'react';
+import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
 import {
   deviceApi,
@@ -12,6 +12,7 @@ import {LiveStreamPanel} from '../components/LiveStreamPanel';
 import {appDisplayName} from '../lib/appDisplayName';
 import {deviceInitials, isDevicePresentOnline} from '../lib/devicePresence';
 import {
+  DEVICE_RING_DURATION_MS,
   ringCommandUserMessage,
   showTimeCommandUserMessage,
   waitForDeviceCommand,
@@ -60,14 +61,63 @@ export function DeviceDetailPage() {
   const [ringEnabled, setRingEnabled] = useState(true);
   const [ringBusy, setRingBusy] = useState(false);
   const [ringNotice, setRingNotice] = useState<string | null>(null);
+  const [ringActive, setRingActive] = useState(false);
+  const [ringProgress, setRingProgress] = useState(0);
   const [ringPinOpen, setRingPinOpen] = useState(false);
   const [ringPin, setRingPin] = useState('');
   const [ringPinError, setRingPinError] = useState<string | null>(null);
   const [ringPinConfigured, setRingPinConfigured] = useState<boolean | null>(null);
+  const ringStartedAtRef = useRef<number | null>(null);
   const {confirm, dialog: confirmDialog} = useConfirmDialog(ringBusy || timeNotifBusy);
   const live = useRealtimeStore(s => s.deviceStatuses[deviceId]);
   const liveNotifs = useRealtimeStore(s => s.liveNotifications);
   const liveLoc = useRealtimeStore(s => s.liveLocations[deviceId]);
+  const ringEvent = useRealtimeStore(s => s.deviceRingEvents[deviceId]);
+  const clearDeviceRingEvent = useRealtimeStore(s => s.clearDeviceRingEvent);
+
+  const clearRingProgress = useCallback(() => {
+    ringStartedAtRef.current = null;
+    setRingActive(false);
+    setRingProgress(0);
+  }, []);
+
+  const beginRingProgress = useCallback(() => {
+    ringStartedAtRef.current = Date.now();
+    setRingActive(true);
+    setRingProgress(0);
+    setRingNotice(null);
+  }, []);
+
+  useEffect(() => {
+    if (!ringActive || ringStartedAtRef.current == null) {
+      return;
+    }
+    const startedAt = ringStartedAtRef.current;
+    const tick = () => {
+      const elapsed = Date.now() - startedAt;
+      const pct = Math.min(100, (elapsed / DEVICE_RING_DURATION_MS) * 100);
+      setRingProgress(pct);
+      if (elapsed >= DEVICE_RING_DURATION_MS) {
+        clearRingProgress();
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 200);
+    return () => window.clearInterval(id);
+  }, [ringActive, clearRingProgress]);
+
+  useEffect(() => {
+    if (!deviceId || !ringEvent || ringEvent.state !== 'STOPPED') {
+      return;
+    }
+    clearRingProgress();
+    if ((ringEvent.reason ?? '').toUpperCase() === 'CHILD_STOPPED') {
+      setRingNotice('Stopped by child');
+    } else {
+      setRingNotice(null);
+    }
+    clearDeviceRingEvent(deviceId);
+  }, [deviceId, ringEvent, clearRingProgress, clearDeviceRingEvent]);
 
   const load = useCallback(async () => {
     if (!deviceId) {
@@ -265,11 +315,13 @@ export function DeviceDetailPage() {
       });
       const commandId = sent.data.data?.id;
       if (!commandId) {
-        const message = `${commandType === 'RING' ? 'Ring' : 'Stop ring'} queued.`;
-        setRingNotice(message);
-        return {ok: true, message};
+        if (commandType === 'RING') {
+          beginRingProgress();
+        } else {
+          clearRingProgress();
+        }
+        return {ok: true, message: ''};
       }
-      setRingNotice('Waiting for the child phone…');
       const result = await waitForDeviceCommand(
         async id => {
           const res = await deviceApi.getCommand(deviceId, id);
@@ -281,12 +333,19 @@ export function DeviceDetailPage() {
         },
         commandId,
       );
+      const status = (result.status ?? '').toUpperCase();
       const message = ringCommandUserMessage(result, commandType);
-      setRingNotice(message);
-      return {
-        ok: (result.status ?? '').toUpperCase() !== 'FAILED',
-        message,
-      };
+      const ok = status !== 'FAILED';
+      if (ok && commandType === 'RING' && status === 'COMPLETED') {
+        beginRingProgress();
+        setRingNotice(null);
+      } else if (ok && commandType === 'STOP_RING') {
+        clearRingProgress();
+        setRingNotice(null);
+      } else if (message) {
+        setRingNotice(message);
+      }
+      return {ok, message};
     } catch (err) {
       const message =
         commandApiMessage(err) ||
@@ -449,6 +508,13 @@ export function DeviceDetailPage() {
                 ) : null}
               </div>
               {timeNotifNotice ? <p className="muted tiny">{timeNotifNotice}</p> : null}
+              {ringActive ? (
+                <div className="ring-progress" aria-label="Ringing">
+                  <div className="ring-progress-track">
+                    <div className="ring-progress-fill" style={{width: `${ringProgress}%`}} />
+                  </div>
+                </div>
+              ) : null}
               {ringNotice ? <p className="muted tiny">{ringNotice}</p> : null}
             </div>
           </div>

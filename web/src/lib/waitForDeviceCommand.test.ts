@@ -41,10 +41,12 @@ describe('showTimeCommandUserMessage', () => {
 });
 
 describe('ringCommandUserMessage', () => {
-  it('maps completed ring and stop-ring statuses', () => {
-    expect(ringCommandUserMessage({id: '1', status: 'COMPLETED'}, 'RING')).toContain('Ring started');
-    expect(ringCommandUserMessage({id: '1', status: 'COMPLETED'}, 'STOP_RING')).toContain(
-      'silenced',
-    );
+  it('keeps completed ring/stop silent (progress UI handles success)', () => {
+    expect(ringCommandUserMessage({id: '1', status: 'COMPLETED'}, 'RING')).toBe('');
+    expect(ringCommandUserMessage({id: '1', status: 'COMPLETED'}, 'STOP_RING')).toBe('');
+  });
+
+  it('maps failed ring statuses', () => {
+    expect(ringCommandUserMessage({id: '1', status: 'FAILED'}, 'RING')).toContain('Could not ring');
   });
 });

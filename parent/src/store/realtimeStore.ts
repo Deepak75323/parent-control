@@ -40,6 +40,14 @@ interface StreamingStateLive {
   failureReason?: string;
 }
 
+export type DeviceRingLive = {
+  deviceId: string;
+  state: string;
+  reason?: string;
+  at?: string;
+  seq: number;
+};
+
 interface RealtimeState {
   deviceStatuses: Record<string, DeviceStatusLive>;
   liveNotifications: NotificationItem[];
@@ -47,6 +55,7 @@ interface RealtimeState {
   liveAlerts: AlertItem[];
   lastPolicyVersion?: string;
   streamingState?: StreamingStateLive;
+  deviceRingEvents: Record<string, DeviceRingLive>;
   wsConnected: boolean;
   /** Incremented when parent should reload device list from API. */
   deviceListVersion: number;
@@ -76,6 +85,8 @@ interface RealtimeState {
   prependAlert: (alert: AlertItem) => void;
   setLastPolicyUpdate: (version: string) => void;
   setStreamingState: (state: StreamingStateLive | undefined) => void;
+  pushDeviceRingEvent: (event: Omit<DeviceRingLive, 'seq'>) => void;
+  clearDeviceRingEvent: (deviceId: string) => void;
   mergeDevices: (devices: DeviceSummary[]) => void;
   reset: () => void;
 }
@@ -85,6 +96,7 @@ export const useRealtimeStore = create<RealtimeState>((set, get) => ({
   liveNotifications: [],
   liveLocations: {},
   liveAlerts: [],
+  deviceRingEvents: {},
   wsConnected: false,
   deviceListVersion: 0,
   pairingCompleteTick: 0,
@@ -177,6 +189,21 @@ export const useRealtimeStore = create<RealtimeState>((set, get) => ({
     })),
   setLastPolicyUpdate: version => set({lastPolicyVersion: version}),
   setStreamingState: streamingState => set({streamingState}),
+  pushDeviceRingEvent: event =>
+    set(state => ({
+      deviceRingEvents: {
+        ...state.deviceRingEvents,
+        [event.deviceId]: {
+          ...event,
+          seq: (state.deviceRingEvents[event.deviceId]?.seq ?? 0) + 1,
+        },
+      },
+    })),
+  clearDeviceRingEvent: deviceId =>
+    set(state => {
+      const {[deviceId]: _removed, ...deviceRingEvents} = state.deviceRingEvents;
+      return {deviceRingEvents};
+    }),
   mergeDevices: devices => {
     const statuses = {...get().deviceStatuses};
     devices.forEach(d => {
@@ -206,6 +233,7 @@ export const useRealtimeStore = create<RealtimeState>((set, get) => ({
       liveNotifications: [],
       liveLocations: {},
       liveAlerts: [],
+      deviceRingEvents: {},
       wsConnected: false,
       deviceListVersion: 0,
       pairingCompleteTick: 0,

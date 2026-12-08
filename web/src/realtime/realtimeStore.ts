@@ -15,6 +15,14 @@ export type StreamingStateLive = {
   failureReason?: string;
 };
 
+export type DeviceRingLive = {
+  deviceId: string;
+  state: string;
+  reason?: string;
+  at?: string;
+  seq: number;
+};
+
 export type ChatTypingPeer = {
   userId: string;
   nickname: string;
@@ -51,6 +59,8 @@ interface RealtimeState {
   liveNotifications: NotificationItem[];
   liveLocations: Record<string, LocationPoint>;
   streamingState?: StreamingStateLive;
+  /** Latest find-my-phone ring stop/start event per device. */
+  deviceRingEvents: Record<string, DeviceRingLive>;
   chatRoomsEpoch: number;
   chatInvitesEpoch: number;
   friendsEpoch: number;
@@ -117,6 +127,8 @@ interface RealtimeState {
   prependNotification: (item: NotificationItem) => void;
   setLiveLocation: (deviceId: string, point: LocationPoint) => void;
   setStreamingState: (event: StreamingStateLive | undefined) => void;
+  pushDeviceRingEvent: (event: Omit<DeviceRingLive, 'seq'>) => void;
+  clearDeviceRingEvent: (deviceId: string) => void;
   reset: () => void;
 }
 
@@ -131,6 +143,7 @@ export const useRealtimeStore = create<RealtimeState>(set => ({
   liveNotifications: [],
   liveLocations: {},
   streamingState: undefined,
+  deviceRingEvents: {},
   chatRoomsEpoch: 0,
   chatInvitesEpoch: 0,
   friendsEpoch: 0,
@@ -364,6 +377,21 @@ export const useRealtimeStore = create<RealtimeState>(set => ({
   setLiveLocation: (deviceId, point) =>
     set(state => ({liveLocations: {...state.liveLocations, [deviceId]: point}})),
   setStreamingState: streamingState => set({streamingState}),
+  pushDeviceRingEvent: event =>
+    set(state => ({
+      deviceRingEvents: {
+        ...state.deviceRingEvents,
+        [event.deviceId]: {
+          ...event,
+          seq: (state.deviceRingEvents[event.deviceId]?.seq ?? 0) + 1,
+        },
+      },
+    })),
+  clearDeviceRingEvent: deviceId =>
+    set(state => {
+      const {[deviceId]: _removed, ...deviceRingEvents} = state.deviceRingEvents;
+      return {deviceRingEvents};
+    }),
   reset: () =>
     set({
       wsConnected: false,
@@ -374,6 +402,7 @@ export const useRealtimeStore = create<RealtimeState>(set => ({
       liveNotifications: [],
       liveLocations: {},
       streamingState: undefined,
+      deviceRingEvents: {},
       chatRoomsEpoch: 0,
       chatInvitesEpoch: 0,
       friendsEpoch: 0,
