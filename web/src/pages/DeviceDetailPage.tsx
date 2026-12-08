@@ -1,6 +1,12 @@
 import {useCallback, useEffect, useMemo, useState} from 'react';
 import {Link, useParams} from 'react-router-dom';
-import {deviceApi, deviceRingApi, monitoringApi, showTimeNotificationApi} from '../api/services';
+import {
+  deviceApi,
+  deviceRingApi,
+  monitoringApi,
+  parentPinApi,
+  showTimeNotificationApi,
+} from '../api/services';
 import {AppIcon} from '../components/AppIcon';
 import {LiveStreamPanel} from '../components/LiveStreamPanel';
 import {appDisplayName} from '../lib/appDisplayName';
@@ -54,6 +60,10 @@ export function DeviceDetailPage() {
   const [ringEnabled, setRingEnabled] = useState(true);
   const [ringBusy, setRingBusy] = useState(false);
   const [ringNotice, setRingNotice] = useState<string | null>(null);
+  const [ringPinOpen, setRingPinOpen] = useState(false);
+  const [ringPin, setRingPin] = useState('');
+  const [ringPinError, setRingPinError] = useState<string | null>(null);
+  const [ringPinConfigured, setRingPinConfigured] = useState<boolean | null>(null);
   const {confirm, dialog: confirmDialog} = useConfirmDialog(ringBusy || timeNotifBusy);
   const live = useRealtimeStore(s => s.deviceStatuses[deviceId]);
   const liveNotifs = useRealtimeStore(s => s.liveNotifications);
@@ -240,18 +250,24 @@ export function DeviceDetailPage() {
     }
   };
 
-  const sendRingCommand = async (commandType: 'RING' | 'STOP_RING') => {
+  const sendRingCommand = async (
+    commandType: 'RING' | 'STOP_RING',
+    options?: {parentPin?: string},
+  ): Promise<{ok: boolean; message: string}> => {
     if (!deviceId || ringBusy) {
-      return;
+      return {ok: false, message: 'Busy'};
     }
     setRingBusy(true);
     setRingNotice(null);
     try {
-      const sent = await deviceApi.sendCommand(deviceId, commandType);
+      const sent = await deviceApi.sendCommand(deviceId, commandType, undefined, {
+        parentPin: options?.parentPin,
+      });
       const commandId = sent.data.data?.id;
       if (!commandId) {
-        setRingNotice(`${commandType === 'RING' ? 'Ring' : 'Stop ring'} queued.`);
-        return;
+        const message = `${commandType === 'RING' ? 'Ring' : 'Stop ring'} queued.`;
+        setRingNotice(message);
+        return {ok: true, message};
       }
       setRingNotice('Waiting for the child phone…');
       const result = await waitForDeviceCommand(
@@ -265,26 +281,65 @@ export function DeviceDetailPage() {
         },
         commandId,
       );
-      setRingNotice(ringCommandUserMessage(result, commandType));
+      const message = ringCommandUserMessage(result, commandType);
+      setRingNotice(message);
+      return {
+        ok: (result.status ?? '').toUpperCase() !== 'FAILED',
+        message,
+      };
     } catch (err) {
-      setRingNotice(
+      const message =
         commandApiMessage(err) ||
-          'Could not send ring command. Check Settings and that the child is online.',
-      );
+        'Could not send ring command. Check Settings and that the child is online.';
+      setRingNotice(message);
+      return {ok: false, message};
     } finally {
       setRingBusy(false);
     }
   };
 
-  const confirmRingDevice = async () => {
-    const ok = await confirm({
-      title: 'Ring device',
-      message: 'Play a loud alarm on the child phone?',
-      confirmLabel: 'Ring',
-    });
-    if (ok) {
-      await sendRingCommand('RING');
+  const openRingPinDialog = () => {
+    setRingPin('');
+    setRingPinError(null);
+    setRingPinConfigured(null);
+    setRingPinOpen(true);
+    void parentPinApi
+      .status()
+      .then(({data}) => {
+        setRingPinConfigured(Boolean(data.data?.pinConfigured));
+      })
+      .catch(() => {
+        setRingPinConfigured(false);
+        setRingPinError('Could not check parent PIN status.');
+      });
+  };
+
+  const closeRingPinDialog = () => {
+    if (ringBusy) {
+      return;
     }
+    setRingPinOpen(false);
+    setRingPin('');
+    setRingPinError(null);
+  };
+
+  const confirmRingWithPin = async () => {
+    if (ringPinConfigured === false) {
+      return;
+    }
+    const pin = ringPin.trim();
+    if (!pin) {
+      setRingPinError('Enter your parent PIN to ring the device.');
+      return;
+    }
+    setRingPinError(null);
+    const result = await sendRingCommand('RING', {parentPin: pin});
+    if (result.ok) {
+      setRingPinOpen(false);
+      setRingPin('');
+      return;
+    }
+    setRingPinError(result.message);
   };
 
   const confirmStopRing = async () => {
@@ -365,7 +420,7 @@ export function DeviceDetailPage() {
                       type="button"
                       className="btn ghost"
                       disabled={ringBusy}
-                      onClick={() => void confirmRingDevice()}>
+                      onClick={openRingPinDialog}>
                       {ringBusy ? 'Waiting…' : 'Ring device'}
                     </button>
                     <button
@@ -398,6 +453,86 @@ export function DeviceDetailPage() {
             </div>
           </div>
           {confirmDialog}
+          {ringPinOpen ? (
+            <div
+              className="confirm-dialog-overlay"
+              role="presentation"
+              onClick={event => {
+                if (event.target === event.currentTarget) {
+                  closeRingPinDialog();
+                }
+              }}>
+              <div
+                className="confirm-dialog"
+                role="alertdialog"
+                aria-modal="true"
+                aria-labelledby="ring-device-pin-title">
+                <h2 id="ring-device-pin-title" className="confirm-dialog-title">
+                  Ring device
+                </h2>
+                {ringPinConfigured === false ? (
+                  <>
+                    <p className="confirm-dialog-message">
+                      Set a parent PIN in Settings before you can ring the child phone.
+                    </p>
+                    {ringPinError ? <p className="error">{ringPinError}</p> : null}
+                    <div className="confirm-dialog-actions">
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        disabled={ringBusy}
+                        onClick={closeRingPinDialog}>
+                        Cancel
+                      </button>
+                      <Link className="btn primary" to="/settings">
+                        Open Settings
+                      </Link>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="confirm-dialog-message">
+                      Enter your parent PIN to play a loud alarm on the child phone.
+                    </p>
+                    <label className="confirm-dialog-password">
+                      Parent PIN
+                      <input
+                        type="password"
+                        autoComplete="current-password"
+                        value={ringPin}
+                        onChange={e => setRingPin(e.target.value)}
+                        disabled={ringBusy || ringPinConfigured === null}
+                        autoFocus
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void confirmRingWithPin();
+                          }
+                        }}
+                      />
+                    </label>
+                    {ringPinError ? <p className="error">{ringPinError}</p> : null}
+                    <div className="confirm-dialog-actions">
+                      <button
+                        type="button"
+                        className="btn ghost"
+                        disabled={ringBusy}
+                        onClick={closeRingPinDialog}>
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled={ringBusy || ringPinConfigured !== true || !ringPin.trim()}
+                        onClick={() => void confirmRingWithPin()}>
+                        {ringBusy ? 'Waiting…' : 'Ring'}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          ) : null}
 
           <LiveStreamPanel deviceId={merged.id} deviceName={merged.deviceName} />
 

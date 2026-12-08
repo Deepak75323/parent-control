@@ -69,6 +69,7 @@ public class DeviceCommandService {
     featureGateService.requireActiveSubscription(device.getParentProfileId());
     validateCommand(device, request.getCommandType());
     requirePasswordForRevoke(request);
+    requirePinForRing(request);
     requireStepUpIfSensitive(request);
 
     String payloadJson = toJson(request.getPayload());
@@ -479,6 +480,17 @@ public class DeviceCommandService {
     }
     parentPinService.requireSensitiveActionAccess(
         request.getParentPin(), "remote control commands");
+  }
+
+  /**
+   * Always require the parent PIN (or a prior session unlock) before starting a find-my-phone ring.
+   * {@link DeviceCommandType#STOP_RING} stays ungated so an active alarm can always be silenced.
+   */
+  private void requirePinForRing(DeviceCommandRequest request) {
+    if (request.getCommandType() != DeviceCommandType.RING) {
+      return;
+    }
+    parentPinService.requireSensitiveActionAccess(request.getParentPin(), "ring device");
   }
 
   /** Always require the account password before removing a child pairing. */
