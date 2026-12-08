@@ -10,4 +10,6 @@ object NotificationConstants {
     const val CHANNEL_STREAM_REQUEST = "stream_request_v3"
     /** Parent-triggered “show time” / reminder notifications on the child shade. */
     const val CHANNEL_PARENT_TIME = "parent_time_v1"
+    /** Find-my-phone ring — ongoing Stop alarm action. */
+    const val CHANNEL_DEVICE_RING = "device_ring_v1"
 }

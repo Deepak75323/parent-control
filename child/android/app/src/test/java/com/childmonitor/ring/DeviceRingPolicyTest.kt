@@ -28,4 +28,9 @@ class DeviceRingPolicyTest {
     fun stopRingIsIdempotent() {
         assertTrue(DeviceRingPolicy.stopIsIdempotent())
     }
+
+    @Test
+    fun stopActionUsesStableNotificationId() {
+        assertEquals(5103, DeviceRingNotificationHelper.NOTIFICATION_ID)
+    }
 }
