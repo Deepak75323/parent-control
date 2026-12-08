@@ -273,6 +273,13 @@ export const showTimeNotificationApi = {
     api.post<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_SHOW_TIME_NOTIFICATION, {enabled}),
 };
 
+export const deviceRingApi = {
+  status: () =>
+    api.get<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_DEVICE_RING_STATUS),
+  setEnabled: (enabled: boolean) =>
+    api.post<ApiResponse<{enabled: boolean}>>(ApiPaths.PARENT_DEVICE_RING, {enabled}),
+};
+
 export type PortalStatus = {disabled: boolean};
 export type PortalOperator = {userId: string; familyHandle: string};
 export type PortalControl = {

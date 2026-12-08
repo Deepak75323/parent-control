@@ -72,6 +72,14 @@ public class ParentProfile extends BaseEntity {
   @Builder.Default
   private boolean showTimeNotificationEnabled = true;
 
+  /**
+   * When false, parent cannot send {@code RING} to child devices (Settings toggle). {@code
+   * STOP_RING} remains allowed so an in-progress alarm can still be silenced.
+   */
+  @Column(name = "device_ring_enabled", nullable = false)
+  @Builder.Default
+  private boolean deviceRingEnabled = true;
+
   /** When true, server posts good morning / good night into {@link #autoGreetingRoomId}. */
   @Column(name = "auto_greeting_enabled", nullable = false)
   @Builder.Default

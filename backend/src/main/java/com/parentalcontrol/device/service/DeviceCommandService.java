@@ -28,6 +28,7 @@ import com.parentalcontrol.user.dao.ParentProfileDao;
 import com.parentalcontrol.user.dao.UserDao;
 import com.parentalcontrol.user.domain.ParentProfile;
 import com.parentalcontrol.user.domain.User;
+import com.parentalcontrol.user.service.DeviceRingSettingsService;
 import com.parentalcontrol.user.service.ParentPinService;
 import com.parentalcontrol.user.service.ShowTimeNotificationSettingsService;
 import java.time.Instant;
@@ -60,6 +61,7 @@ public class DeviceCommandService {
   private final CommandObservabilityService commandObservabilityService;
   private final FeatureGateService featureGateService;
   private final ShowTimeNotificationSettingsService showTimeNotificationSettingsService;
+  private final DeviceRingSettingsService deviceRingSettingsService;
 
   @Transactional
   public DeviceCommandResponse sendCommand(UUID deviceId, DeviceCommandRequest request) {
@@ -438,6 +440,12 @@ public class DeviceCommandService {
       throw new BusinessException(
           ErrorCode.VALIDATION_ERROR,
           MessageConstants.SHOW_TIME_NOTIFICATION_DISABLED_IN_SETTINGS);
+    }
+    // STOP_RING stays allowed when the setting is off so parents can silence an active alarm.
+    if (type == DeviceCommandType.RING
+        && !deviceRingSettingsService.isEnabledForProfile(device.getParentProfileId())) {
+      throw new BusinessException(
+          ErrorCode.VALIDATION_ERROR, MessageConstants.DEVICE_RING_DISABLED_IN_SETTINGS);
     }
   }
 

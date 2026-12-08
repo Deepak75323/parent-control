@@ -4,7 +4,12 @@ import {NativeStackScreenProps} from '@react-navigation/native-stack';
 import {useAuthStore} from '../store/authStore';
 import {RootStackParamList} from '../navigation/RootNavigator';
 import {Card, HeroBlock, MenuRow, ScreenShell} from '../components/AppScreen';
-import {readReceiptsApi, sharePresenceApi, showTimeNotificationApi} from '../services/api';
+import {
+  deviceRingApi,
+  readReceiptsApi,
+  sharePresenceApi,
+  showTimeNotificationApi,
+} from '../services/api';
 import {appAlert} from '../utils/appAlert';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Settings'>;
@@ -20,6 +25,9 @@ export function SettingsScreen({navigation}: Props) {
   const [showTimeEnabled, setShowTimeEnabled] = useState(true);
   const [showTimeLoading, setShowTimeLoading] = useState(true);
   const [showTimeBusy, setShowTimeBusy] = useState(false);
+  const [ringEnabled, setRingEnabled] = useState(true);
+  const [ringLoading, setRingLoading] = useState(true);
+  const [ringBusy, setRingBusy] = useState(false);
 
   const loadReadReceipts = useCallback(async () => {
     setReceiptsLoading(true);
@@ -57,11 +65,24 @@ export function SettingsScreen({navigation}: Props) {
     }
   }, []);
 
+  const loadRing = useCallback(async () => {
+    setRingLoading(true);
+    try {
+      const {data} = await deviceRingApi.status();
+      setRingEnabled(data.data?.enabled !== false);
+    } catch {
+      // Keep default On if status fails.
+    } finally {
+      setRingLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadReadReceipts();
     void loadSharePresence();
     void loadShowTime();
-  }, [loadReadReceipts, loadSharePresence, loadShowTime]);
+    void loadRing();
+  }, [loadReadReceipts, loadSharePresence, loadShowTime, loadRing]);
 
   const onToggleReadReceipts = async (next: boolean) => {
     if (receiptsBusy) {
@@ -114,6 +135,24 @@ export function SettingsScreen({navigation}: Props) {
       appAlert('Couldn’t update', 'Check your connection and try again.');
     } finally {
       setShowTimeBusy(false);
+    }
+  };
+
+  const onToggleRing = async (next: boolean) => {
+    if (ringBusy) {
+      return;
+    }
+    const previous = ringEnabled;
+    setRingEnabled(next);
+    setRingBusy(true);
+    try {
+      const {data} = await deviceRingApi.setEnabled(next);
+      setRingEnabled(data.data?.enabled !== false);
+    } catch {
+      setRingEnabled(previous);
+      appAlert('Couldn’t update', 'Check your connection and try again.');
+    } finally {
+      setRingBusy(false);
     }
   };
 
@@ -212,6 +251,28 @@ export function SettingsScreen({navigation}: Props) {
               value={showTimeEnabled}
               disabled={showTimeBusy}
               onValueChange={value => void onToggleShowTime(value)}
+            />
+          )}
+        </View>
+        <View style={[styles.toggleRow, styles.toggleRowBorder]}>
+          <View style={styles.toggleIconWrap}>
+            <Text style={styles.toggleIcon}>🔔</Text>
+          </View>
+          <View style={styles.toggleText}>
+            <Text style={styles.toggleTitle}>Ring device</Text>
+            <Text style={styles.toggleSub}>
+              {ringEnabled
+                ? 'You can play a loud find-my-phone alarm on child phones'
+                : 'Ring device is disabled'}
+            </Text>
+          </View>
+          {ringLoading ? (
+            <ActivityIndicator />
+          ) : (
+            <Switch
+              value={ringEnabled}
+              disabled={ringBusy}
+              onValueChange={value => void onToggleRing(value)}
             />
           )}
         </View>

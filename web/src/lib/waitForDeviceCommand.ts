@@ -55,3 +55,27 @@ export function showTimeCommandUserMessage(cmd: DeviceCommandSnapshot): string {
     'Sent, but the child has not confirmed yet. Keep the child app online and try again.'
   );
 }
+
+export function ringCommandUserMessage(
+  cmd: DeviceCommandSnapshot,
+  action: 'RING' | 'STOP_RING',
+): string {
+  const status = (cmd.status ?? '').toUpperCase();
+  if (status === 'COMPLETED') {
+    return action === 'STOP_RING'
+      ? 'Stop ring command sent — alarm silenced on the child phone.'
+      : 'Ring started on the child phone.';
+  }
+  if (status === 'FAILED') {
+    return (
+      cmd.errorMessage?.trim() ||
+      (action === 'STOP_RING'
+        ? 'Could not stop the ring on the child device.'
+        : 'Could not ring the child device.')
+    );
+  }
+  return (
+    cmd.errorMessage?.trim() ||
+    'Sent, but the child has not confirmed yet. Keep the child app online and try again.'
+  );
+}
