@@ -13,6 +13,7 @@ import android.util.Log
 /**
  * Plays a looping alarm-style sound so a parent can locate a misplaced child phone.
  * Auto-stops after [DeviceRingPolicy.DURATION_MS]; a new start restarts the timer.
+ * Shows an ongoing notification with a Stop alarm action while playing.
  */
 object DeviceRingController {
 
@@ -73,6 +74,7 @@ object DeviceRingController {
             val stop = Runnable { stop(app) }
             stopRunnable = stop
             mainHandler.postDelayed(stop, DeviceRingPolicy.DURATION_MS)
+            DeviceRingNotificationHelper.show(app)
             Log.i(TAG, "ring started durationMs=${DeviceRingPolicy.DURATION_MS}")
             true
         } catch (e: Exception) {
@@ -119,5 +121,7 @@ object DeviceRingController {
             }
             savedAlarmVolume = -1
         }
+
+        DeviceRingNotificationHelper.cancel(app)
     }
 }
