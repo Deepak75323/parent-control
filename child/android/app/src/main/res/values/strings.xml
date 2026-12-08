@@ -22,6 +22,11 @@
     <string name="parent_time_notification_title">Current time</string>
     <string name="parent_time_notification_body">It\'s %1$s on this phone</string>
     <string name="parent_time_notification_body_with_note">It\'s %1$s — %2$s</string>
+    <string name="device_ring_channel_name">Find phone</string>
+    <string name="device_ring_channel_desc">Alarm when a parent rings this phone</string>
+    <string name="device_ring_notification_title">Parent is ringing this phone</string>
+    <string name="device_ring_notification_text">Alarm playing — tap Stop alarm to silence</string>
+    <string name="device_ring_notification_stop">Stop alarm</string>
     <string name="tamper_gate_title_pin">Please enter the account password for the parent device</string>
     <string name="tamper_gate_title_code">Please enter the verification code for the parent device</string>
     <string name="tamper_gate_use_code">Use Verification Code</string>

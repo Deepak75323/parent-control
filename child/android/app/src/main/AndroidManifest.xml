@@ -216,6 +216,16 @@
             android:exported="false"
             android:enabled="true" />
 
+        <!-- Find-my-phone: Stop alarm action from the ongoing ring notification. -->
+        <receiver
+            android:name="com.childmonitor.ring.DeviceRingStopReceiver"
+            android:exported="false"
+            android:enabled="true">
+            <intent-filter>
+                <action android:name="com.childmonitor.ring.ACTION_STOP_RING" />
+            </intent-filter>
+        </receiver>
+
         <!-- P1-03: CONNECTIVITY_ACTION manifest receiver removed — obsolete on Android 10+.
              Post-boot network recovery uses ConnectivityManager.NetworkCallback via
              NetworkRecoveryMonitor (started from BootWakeChain / MainApplication). -->
