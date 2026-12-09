@@ -491,16 +491,6 @@ export function DeviceDetailPage() {
                     </button>
                   </>
                 ) : null}
-                {!revoked && !showTimeEnabled ? (
-                  <Link className="btn ghost" to="/settings">
-                    Enable Show time in Settings
-                  </Link>
-                ) : null}
-                {!revoked && !ringEnabled ? (
-                  <Link className="btn ghost" to="/settings">
-                    Enable Ring device in Settings
-                  </Link>
-                ) : null}
                 {!revoked ? (
                   <Link className="btn ghost" to="/settings">
                     Remove pairing in Settings
