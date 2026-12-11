@@ -5,6 +5,7 @@ import {PortalGate} from './components/PortalGate';
 import {ProtectedRoute} from './components/ProtectedRoute';
 import {useAuthStore} from './auth/authStore';
 import {useMobileSessionGuard} from './auth/useMobileSessionGuard';
+import {useRealtimeStore} from './realtime/realtimeStore';
 import {connectWebSocket, disconnectWebSocket} from './realtime/websocket';
 import {ForgotPasswordPage} from './pages/ForgotPasswordPage';
 import {LoginPage} from './pages/LoginPage';
@@ -47,16 +48,22 @@ function Bootstrap() {
     if (!hydrated || !accessToken) {
       return;
     }
-    const retry = () => connectWebSocket();
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') {
-        retry();
+    // Only retry when live sync is down — focus blips must not tear down an
+    // in-flight SockJS handshake (that left the UI stuck on Connecting…).
+    const retryIfDisconnected = () => {
+      if (!useRealtimeStore.getState().wsConnected) {
+        connectWebSocket();
       }
     };
-    window.addEventListener('focus', retry);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        retryIfDisconnected();
+      }
+    };
+    window.addEventListener('focus', retryIfDisconnected);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
-      window.removeEventListener('focus', retry);
+      window.removeEventListener('focus', retryIfDisconnected);
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [hydrated, accessToken]);
