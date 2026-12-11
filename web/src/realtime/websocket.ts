@@ -7,9 +7,18 @@ import {
   clearSignalingSubscriptions,
   resubscribeSignalingRooms,
 } from './signalingWebSocket';
+import {shouldStartNewHandshake} from './websocketConnectPolicy';
 import type {AlertItem, NotificationItem, LocationPoint, ChatInviteItem, ChatMessageItem} from '../types/api';
 
 let client: Client | null = null;
+let handshakeWatchdog: ReturnType<typeof setTimeout> | null = null;
+
+function clearHandshakeWatchdog(): void {
+  if (handshakeWatchdog) {
+    clearTimeout(handshakeWatchdog);
+    handshakeWatchdog = null;
+  }
+}
 
 export function getWebSocketClient(): Client | null {
   return client;
@@ -33,7 +42,12 @@ export function connectWebSocket(): void {
   if (!token) {
     return;
   }
-  if (client?.connected) {
+  if (
+    !shouldStartNewHandshake({
+      connected: Boolean(client?.connected),
+      active: Boolean(client?.active),
+    })
+  ) {
     return;
   }
 
@@ -44,9 +58,12 @@ export function connectWebSocket(): void {
     webSocketFactory: () => new SockJS(url) as unknown as WebSocket,
     connectHeaders: {Authorization: `Bearer ${token}`},
     reconnectDelay: 5000,
+    // Fail hung SockJS handshakes so reconnectDelay can retry (default 0 = wait forever).
+    connectionTimeout: 12_000,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
     onConnect: () => {
+      clearHandshakeWatchdog();
       useRealtimeStore.getState().setWsConnected(true);
       if (client) {
         resubscribeSignalingRooms(client);
@@ -309,20 +326,35 @@ export function connectWebSocket(): void {
       });
     },
     onDisconnect: () => {
+      clearHandshakeWatchdog();
       useRealtimeStore.getState().setWsConnected(false);
     },
     onStompError: () => {
+      clearHandshakeWatchdog();
       useRealtimeStore.getState().setWsConnected(false);
     },
     onWebSocketClose: () => {
+      clearHandshakeWatchdog();
       useRealtimeStore.getState().setWsConnected(false);
     },
   });
+
+  // SockJS can hang before the socket opens; connectionTimeout only arms after open.
+  clearHandshakeWatchdog();
+  handshakeWatchdog = setTimeout(() => {
+    handshakeWatchdog = null;
+    if (client?.connected) {
+      return;
+    }
+    disconnectWebSocket();
+    connectWebSocket();
+  }, 15_000);
 
   client.activate();
 }
 
 export function disconnectWebSocket(): void {
+  clearHandshakeWatchdog();
   clearSignalingSubscriptions();
   if (client) {
     void client.deactivate();
