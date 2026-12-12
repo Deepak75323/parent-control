@@ -283,11 +283,21 @@ export function AppShell() {
       .filter(d => (d.status ?? '').toUpperCase() !== 'REVOKED');
   }, [devices, removedDeviceIds, deviceStatuses]);
 
+  const liveStreamDeviceId = useLiveStreamStore(s => s.deviceId);
+  const liveRemoteStream = useLiveStreamStore(s => s.remoteStream);
+  const deviceHasActiveLiveStream = (deviceId: string) =>
+    liveStreamDeviceId === deviceId && Boolean(liveRemoteStream);
+
   const online = memberDevices.filter(d =>
-    isDevicePresentOnline(d.status, d.lastSeenAt, nowMs),
+    isDevicePresentOnline(d.status, d.lastSeenAt, nowMs, {
+      hasActiveLiveStream: deviceHasActiveLiveStream(d.id),
+    }),
   );
   const offline = memberDevices.filter(
-    d => !isDevicePresentOnline(d.status, d.lastSeenAt, nowMs),
+    d =>
+      !isDevicePresentOnline(d.status, d.lastSeenAt, nowMs, {
+        hasActiveLiveStream: deviceHasActiveLiveStream(d.id),
+      }),
   );
 
   const selectedDeviceId = useMemo(() => {

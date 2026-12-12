@@ -6,6 +6,7 @@ import type {DeviceSummary} from '../types/api';
 import {deviceInitials, isDevicePresentOnline} from '../lib/devicePresence';
 import {appDisplayName} from '../lib/appDisplayName';
 import {shouldDismissPairingSession} from '../lib/pairingDetection';
+import {useLiveStreamStore} from '../livestream/liveStreamStore';
 import {useRealtimeStore} from '../realtime/realtimeStore';
 import {useMediaQuery} from '../hooks/useMediaQuery';
 import {DeviceDetailsPanel} from '../components/DeviceDetailsPanel';
@@ -59,6 +60,9 @@ export function DevicesPage() {
   const deviceStatuses = useRealtimeStore(s => s.deviceStatuses);
   const deviceListEpoch = useRealtimeStore(s => s.deviceListEpoch);
   const removedDeviceIds = useRealtimeStore(s => s.removedDeviceIds);
+  const wsConnected = useRealtimeStore(s => s.wsConnected);
+  const liveStreamDeviceId = useLiveStreamStore(s => s.deviceId);
+  const liveRemoteStream = useLiveStreamStore(s => s.remoteStream);
 
   const load = useCallback(async () => {
     setError(null);
@@ -84,6 +88,59 @@ export function DevicesPage() {
     const id = window.setInterval(() => setNowMs(Date.now()), 15_000);
     return () => window.clearInterval(id);
   }, []);
+
+  // When parent STOMP is down, presence events freeze — poll REST so lastSeen stays honest.
+  useEffect(() => {
+    if (wsConnected) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      void load();
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [wsConnected, load]);
+
+  const dismissPairingIfComplete = useCallback(
+    async (list: DeviceSummary[]) => {
+      const code = pairingCode;
+      const baseline = pairingBaselineRef.current;
+      if (!code || !baseline) {
+        return false;
+      }
+      try {
+        const {data} = await deviceApi.pairingCodeStatus(code);
+        if (
+          shouldDismissPairingSession(
+            data.data,
+            list,
+            baseline.ids,
+            baseline.statuses,
+            baseline.startedAt,
+          )
+        ) {
+          setPairingCode(null);
+          pairingBaselineRef.current = null;
+          return true;
+        }
+      } catch {
+        if (
+          shouldDismissPairingSession(
+            null,
+            list,
+            baseline.ids,
+            baseline.statuses,
+            baseline.startedAt,
+          )
+        ) {
+          setPairingCode(null);
+          pairingBaselineRef.current = null;
+          return true;
+        }
+      }
+      return false;
+    },
+    [pairingCode],
+  );
 
   useEffect(() => {
     if (!sheetDevice) {
@@ -169,8 +226,13 @@ export function DevicesPage() {
     () => list.filter(d => (d.status ?? '').toUpperCase() === 'REVOKED'),
     [list],
   );
+  const deviceHasActiveLiveStream = (deviceId: string) =>
+    liveStreamDeviceId === deviceId && Boolean(liveRemoteStream);
+
   const onlineCount = active.filter(d =>
-    isDevicePresentOnline(d.status, d.lastSeenAt, nowMs),
+    isDevicePresentOnline(d.status, d.lastSeenAt, nowMs, {
+      hasActiveLiveStream: deviceHasActiveLiveStream(d.id),
+    }),
   ).length;
   const query = searchQuery.trim().toLowerCase();
   const filteredActive = useMemo(() => {
@@ -182,7 +244,9 @@ export function DevicesPage() {
   const selectedId = location.pathname.match(/^\/devices\/([^/]+)/)?.[1] ?? null;
 
   const renderDeviceCard = (d: DeviceSummary, soft = false) => {
-    const online = isDevicePresentOnline(d.status, d.lastSeenAt, nowMs);
+    const online = isDevicePresentOnline(d.status, d.lastSeenAt, nowMs, {
+      hasActiveLiveStream: deviceHasActiveLiveStream(d.id),
+    });
     const revoked = (d.status ?? '').toUpperCase() === 'REVOKED';
     const appLabel = d.foregroundApp
       ? appDisplayName({packageName: d.foregroundApp})
