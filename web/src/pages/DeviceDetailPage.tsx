@@ -11,6 +11,7 @@ import {AppIcon} from '../components/AppIcon';
 import {LiveStreamPanel} from '../components/LiveStreamPanel';
 import {appDisplayName} from '../lib/appDisplayName';
 import {deviceInitials, isDevicePresentOnline} from '../lib/devicePresence';
+import {useLiveStreamStore} from '../livestream/liveStreamStore';
 import {
   DEVICE_RING_DURATION_MS,
   ringCommandUserMessage,
@@ -412,7 +413,14 @@ export function DeviceDetailPage() {
     }
   };
 
-  const online = merged ? isDevicePresentOnline(merged.status, merged.lastSeenAt) : false;
+  const liveStreamDeviceId = useLiveStreamStore(s => s.deviceId);
+  const liveRemoteStream = useLiveStreamStore(s => s.remoteStream);
+  const online = merged
+    ? isDevicePresentOnline(merged.status, merged.lastSeenAt, Date.now(), {
+        hasActiveLiveStream:
+          liveStreamDeviceId === merged.id && Boolean(liveRemoteStream),
+      })
+    : false;
   const revoked = (merged?.status ?? '').toUpperCase() === 'REVOKED';
   const foregroundLabel = merged?.foregroundApp
     ? appDisplayName({
