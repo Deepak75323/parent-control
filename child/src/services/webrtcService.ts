@@ -34,6 +34,7 @@ import {
   isCurrentToken,
   invalidateAllConnectTokens,
 } from './connectInvocationToken';
+import {shouldStopCaptureOnDisconnect} from './disconnectCapturePolicy';
 
 export type SignalingPayload = {
   id?: string;
@@ -843,7 +844,8 @@ async function connectChildStreamImpl(
     slog('FLOW', 'connectChildStreamImpl START', {roomId, streamType, sessionId, attempt: connectionAttempts});
     
     try {
-    await disconnectStream(false);
+    // Soft reset only: must not stop pre-warmed camera/mic FGS from StreamBootstrap.
+    await disconnectStream(false, {preserveCapture: true});
     seenIds.clear();
     pendingIceCandidates.length = 0;
     activeRoomId = roomId;
@@ -1328,11 +1330,15 @@ function startNetworkQualityMonitoring(peer: RTCPeerConnection): () => void {
   };
 }
 
-export async function disconnectStream(clearConnecting = true): Promise<void> {
-  if (activeStreamType === 'CAMERA') {
+export async function disconnectStream(
+  clearConnecting = true,
+  options?: {preserveCapture?: boolean},
+): Promise<void> {
+  const preserveCapture = options?.preserveCapture === true;
+  if (activeStreamType === 'CAMERA' && !preserveCapture) {
     flowLog('CAMERA_FLOW', 'STREAM_STOPPED', {room: activeRoomId, sessionId: activeSessionId});
   }
-  slog('FLOW', 'disconnectStream', {room: activeRoomId, clearConnecting});
+  slog('FLOW', 'disconnectStream', {room: activeRoomId, clearConnecting, preserveCapture});
   // External stops (stopActiveStream → disconnectStream()) must abort any
   // in-flight connectChildStream so its retry loop and its remaining awaits
   // do not stomp on a subsequent session's shared module state. Internal
@@ -1354,8 +1360,13 @@ export async function disconnectStream(clearConnecting = true): Promise<void> {
   const streamTypeToStop = activeStreamType;
   const hadActiveStream = stream != null || conn != null;
   // Mid-connect failures can open native capture before pc/activeMediaStream exist.
-  const shouldStopCapture =
-    hadActiveStream || (connecting && streamTypeToStop != null);
+  // Connect-start soft reset passes preserveCapture so bootstrapped camera FGS survives.
+  const shouldStopCapture = shouldStopCaptureOnDisconnect({
+    hadActiveStream,
+    connecting,
+    hasStreamType: streamTypeToStop != null,
+    preserveCapture,
+  });
   activeRoomId = null;
   activeSessionId = null;
   activeMediaStream = null;
@@ -1381,7 +1392,7 @@ export async function disconnectStream(clearConnecting = true): Promise<void> {
     }
   }
   // Only tear down capture pipelines that were actually streaming — not pre-warmed FGS
-  // from MainActivity (stopping audio mid-start causes ForegroundServiceDidNotStartInTimeException).
+  // from StreamBootstrap / MainActivity (stopping mid-start kills while-in-use eligibility).
   if (shouldStopCapture) {
     if (streamTypeToStop === 'CAMERA') {
       await nativeModules.stopHiddenCameraStream().catch(() => undefined);
@@ -1418,9 +1429,13 @@ export async function disconnectStream(clearConnecting = true): Promise<void> {
   pendingIceCandidates.length = 0;
   if (Platform.OS === 'android') {
     await nativeModules.setMonitoringAudioMode(false).catch(() => undefined);
-    await nativeModules.releaseJsStreamSession().catch(() => undefined);
+    if (!preserveCapture) {
+      await nativeModules.releaseJsStreamSession().catch(() => undefined);
+    }
   }
-  endSession();
+  if (!preserveCapture) {
+    endSession();
+  }
   slog('PC', 'disconnected');
 }
 

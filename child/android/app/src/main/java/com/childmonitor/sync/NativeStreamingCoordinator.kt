@@ -246,6 +246,30 @@ object NativeStreamingCoordinator {
     private fun canUseJsStreaming(): Boolean =
         jsListenerActive.get() && ChildMonitorNativeModule.canDeliverStreamToJs()
 
+    private fun markActiveStream(roomId: String, sessionId: String) {
+        activeRoomId = roomId
+        activeSessionId = sessionId
+    }
+
+    private fun clearActiveStream() {
+        activeRoomId = null
+        activeSessionId = null
+    }
+
+    private fun isSameSessionAlreadyLive(sessionId: String, roomId: String): Boolean =
+        NativeStreamingHandoffPolicy.isSameSessionAlreadyLive(
+            activeSessionId = activeSessionId,
+            activeRoomId = activeRoomId,
+            requestedSessionId = sessionId,
+            requestedRoomId = roomId,
+            nativePublisherRunning = NativeStreamPublisher.isRunning(),
+            registrySessionId = StreamSessionRegistry.activeSessionId(),
+            screenFgsActive = ScreenCaptureForegroundService.isForegroundActive(),
+            cameraActive = CameraStreamForegroundService.isActive(),
+            audioActive = AudioStreamForegroundService.isActive(),
+            startInProgress = streamStartInProgress.get(),
+        )
+
     /**
      * Deliver a stream request to the foreground RN runtime when React is still alive
      * (common when the launcher icon is hidden but the process was not killed).
