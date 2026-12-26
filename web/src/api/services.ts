@@ -28,6 +28,13 @@ import type {
 } from '../types/api';
 
 export const authApi = {
+  register: (body: {
+    email: string;
+    password: string;
+    firstName: string;
+    lastName: string;
+    consentAccepted: string;
+  }) => api.post<ApiResponse<AuthResponse>>(ApiPaths.AUTH_REGISTER, body),
   login: (email: string, password: string) =>
     api.post<ApiResponse<AuthResponse>>(ApiPaths.AUTH_LOGIN, {email, password}),
   logout: (refreshToken: string) =>
@@ -249,6 +256,15 @@ export const familyHandleApi = {
   status: () =>
     api.get<ApiResponse<{configured: boolean; familyHandle: string | null}>>(
       ApiPaths.PARENT_FAMILY_HANDLE_STATUS,
+    ),
+};
+
+export const childLoginPasswordApi = {
+  setPassword: (childLoginPassword: string) =>
+    api.post<ApiResponse<void>>(ApiPaths.PARENT_CHILD_LOGIN_PASSWORD, {childLoginPassword}),
+  status: () =>
+    api.get<ApiResponse<{configured: boolean; linkedDeviceCount: number}>>(
+      ApiPaths.PARENT_CHILD_LOGIN_PASSWORD_STATUS,
     ),
 };
 

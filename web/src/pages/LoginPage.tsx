@@ -106,6 +106,9 @@ export function LoginPage() {
         <p className="muted tiny" style={{marginTop: 12, textAlign: 'center'}}>
           <Link to="/forgot-password">Forgot password?</Link>
         </p>
+        <p className="muted tiny" style={{marginTop: 0, textAlign: 'center'}}>
+          Don&apos;t have an account? <Link to="/register">Sign up</Link>
+        </p>
       </form>
     </div>
   );

@@ -1,11 +1,18 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {createPortal} from 'react-dom';
 import {Link, useLocation} from 'react-router-dom';
-import {deviceApi} from '../api/services';
+import {childLoginPasswordApi, deviceApi, familyHandleApi} from '../api/services';
 import type {DeviceSummary} from '../types/api';
 import {deviceInitials, isDevicePresentOnline} from '../lib/devicePresence';
 import {appDisplayName} from '../lib/appDisplayName';
 import {shouldDismissPairingSession} from '../lib/pairingDetection';
+import {
+  apiErrorMessage,
+  nextPairingSetupStep,
+  validateChildLoginPassword,
+  validateFamilyHandle,
+  type PairingSetupStep,
+} from '../lib/pairingSetup';
 import {useLiveStreamStore} from '../livestream/liveStreamStore';
 import {useRealtimeStore} from '../realtime/realtimeStore';
 import {useMediaQuery} from '../hooks/useMediaQuery';
@@ -52,6 +59,11 @@ export function DevicesPage() {
   const [loading, setLoading] = useState(true);
   const [pairingCode, setPairingCode] = useState<string | null>(null);
   const [pairingBusy, setPairingBusy] = useState(false);
+  const [setupStep, setSetupStep] = useState<PairingSetupStep | null>(null);
+  const [familyHandle, setFamilyHandle] = useState('');
+  const [childPassword, setChildPassword] = useState('');
+  const [childPasswordConfirm, setChildPasswordConfirm] = useState('');
+  const [setupBusy, setSetupBusy] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
   const [sheetDevice, setSheetDevice] = useState<DeviceSummary | null>(null);
@@ -196,20 +208,89 @@ export function DevicesPage() {
     }
   }, [devices, deviceListEpoch, pairingCode]);
 
+  const createPairingCode = async () => {
+    const {data: listResp} = await deviceApi.list();
+    const baselineList = listResp.data ?? [];
+    setDevices(baselineList);
+    pairingBaselineRef.current = snapshotBaseline(baselineList);
+    const {data} = await deviceApi.createPairingCode();
+    setPairingCode(data.data?.code ?? null);
+    setSetupStep(null);
+  };
+
+  const resolveSetupStep = async (): Promise<PairingSetupStep> => {
+    const [handleRes, passwordRes] = await Promise.all([
+      familyHandleApi.status(),
+      childLoginPasswordApi.status(),
+    ]);
+    return nextPairingSetupStep({
+      familyHandleConfigured: handleRes.data.data?.configured === true,
+      childPasswordConfigured: passwordRes.data.data?.configured === true,
+      linkedDeviceCount: passwordRes.data.data?.linkedDeviceCount ?? 0,
+    });
+  };
+
   const onPair = async () => {
     setPairingBusy(true);
     setError(null);
     try {
-      const {data: listResp} = await deviceApi.list();
-      const baselineList = listResp.data ?? [];
-      setDevices(baselineList);
-      pairingBaselineRef.current = snapshotBaseline(baselineList);
-      const {data} = await deviceApi.createPairingCode();
-      setPairingCode(data.data?.code ?? null);
-    } catch {
+      const step = await resolveSetupStep();
+      if (step !== 'ready') {
+        setSetupStep(step);
+        return;
+      }
+      await createPairingCode();
+    } catch (err) {
       pairingBaselineRef.current = null;
-      setError('Could not create pairing code');
+      setError(apiErrorMessage(err, 'Could not create pairing code'));
     } finally {
+      setPairingBusy(false);
+    }
+  };
+
+  const onSaveFamilyHandle = async () => {
+    const validationError = validateFamilyHandle(familyHandle);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setSetupBusy(true);
+    setError(null);
+    try {
+      await familyHandleApi.setHandle(familyHandle.trim());
+      const step = await resolveSetupStep();
+      if (step !== 'ready') {
+        setSetupStep(step);
+        return;
+      }
+      setPairingBusy(true);
+      await createPairingCode();
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not save family handle'));
+    } finally {
+      setSetupBusy(false);
+      setPairingBusy(false);
+    }
+  };
+
+  const onSaveChildPassword = async () => {
+    const validationError = validateChildLoginPassword(childPassword, childPasswordConfirm);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+    setSetupBusy(true);
+    setError(null);
+    try {
+      await childLoginPasswordApi.setPassword(childPassword.trim());
+      setChildPassword('');
+      setChildPasswordConfirm('');
+      setPairingBusy(true);
+      await createPairingCode();
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not save family password'));
+    } finally {
+      setSetupBusy(false);
       setPairingBusy(false);
     }
   };
@@ -346,6 +427,105 @@ export function DevicesPage() {
           </div>
         </div>
       </section>
+
+      {setupStep === 'family-handle' ? (
+        <div className="family-summary-card family-summary-card--accent pairing-setup-card">
+          <div className="family-summary-title">Set your family handle</div>
+          <p className="muted">
+            Pick a unique handle once. Your child enters this with the family password to find you.
+            Example: <strong>@mom.sharma</strong>
+          </p>
+          <label>
+            Family handle
+            <input
+              value={familyHandle}
+              onChange={e => {
+                setFamilyHandle(e.target.value);
+                setError(null);
+              }}
+              autoCapitalize="none"
+              autoCorrect="off"
+              maxLength={32}
+              placeholder="@mom.sharma"
+            />
+          </label>
+          <p className="muted tiny">3–20 characters: letters, numbers, dots, underscores, or hyphens.</p>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={setupBusy}
+              onClick={() => void onSaveFamilyHandle()}>
+              {setupBusy ? 'Saving…' : 'Save and continue'}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={setupBusy}
+              onClick={() => {
+                setSetupStep(null);
+                setError(null);
+              }}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {setupStep === 'child-password' ? (
+        <div className="family-summary-card family-summary-card--accent pairing-setup-card">
+          <div className="family-summary-title">Set the family child password</div>
+          <p className="muted">
+            Set this once — every child uses the same password to open the child app. You can pair
+            devices right after.
+          </p>
+          <label>
+            Family password
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={childPassword}
+              onChange={e => {
+                setChildPassword(e.target.value);
+                setError(null);
+              }}
+              placeholder="At least 4 characters"
+            />
+          </label>
+          <label>
+            Confirm password
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={childPasswordConfirm}
+              onChange={e => {
+                setChildPasswordConfirm(e.target.value);
+                setError(null);
+              }}
+              placeholder="Re-enter password"
+            />
+          </label>
+          <div className="btn-row">
+            <button
+              type="button"
+              className="btn primary"
+              disabled={setupBusy}
+              onClick={() => void onSaveChildPassword()}>
+              {setupBusy ? 'Saving…' : 'Save and continue'}
+            </button>
+            <button
+              type="button"
+              className="btn ghost"
+              disabled={setupBusy}
+              onClick={() => {
+                setSetupStep(null);
+                setError(null);
+              }}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {pairingCode ? (
         <div className="family-summary-card family-summary-card--accent">

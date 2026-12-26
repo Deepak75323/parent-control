@@ -9,6 +9,7 @@ import {useRealtimeStore} from './realtime/realtimeStore';
 import {connectWebSocket, disconnectWebSocket} from './realtime/websocket';
 import {ForgotPasswordPage} from './pages/ForgotPasswordPage';
 import {LoginPage} from './pages/LoginPage';
+import {RegisterPage} from './pages/RegisterPage';
 import {DevicesPage} from './pages/DevicesPage';
 import {DeviceDetailPage} from './pages/DeviceDetailPage';
 import {AlertsPage} from './pages/AlertsPage';
@@ -72,6 +73,7 @@ function Bootstrap() {
     <PortalGate>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route element={<ProtectedRoute />}>
           <Route element={<AppShell />}>

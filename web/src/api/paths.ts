@@ -4,6 +4,7 @@
 const V1 = '/api/v1';
 
 export const ApiPaths = {
+  AUTH_REGISTER: `${V1}/auth/register`,
   AUTH_LOGIN: `${V1}/auth/login`,
   AUTH_REFRESH: `${V1}/auth/refresh`,
   AUTH_LOGOUT: `${V1}/auth/logout`,
@@ -61,6 +62,8 @@ export const ApiPaths = {
   PARENT_AUTO_GREETING: `${V1}/parent/auto-greeting`,
   PARENT_FAMILY_HANDLE: `${V1}/parent/family-handle`,
   PARENT_FAMILY_HANDLE_STATUS: `${V1}/parent/family-handle/status`,
+  PARENT_CHILD_LOGIN_PASSWORD: `${V1}/parent/child-login-password`,
+  PARENT_CHILD_LOGIN_PASSWORD_STATUS: `${V1}/parent/child-login-password/status`,
   PARENT_READ_RECEIPTS: `${V1}/parent/read-receipts`,
   PARENT_READ_RECEIPTS_STATUS: `${V1}/parent/read-receipts/status`,
   PARENT_SHARE_PRESENCE: `${V1}/parent/share-presence`,
