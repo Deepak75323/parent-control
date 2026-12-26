@@ -16,12 +16,35 @@ function requireProductionApiBaseUrl(): string {
   return fromEnv.replace(/\/$/, '');
 }
 
-/** Candidate dev API bases — tried in order until /actuator/health succeeds. */
+function isLocalDevHost(baseUrl: string): boolean {
+  const host = baseUrl
+    .replace(/^https?:\/\//i, '')
+    .split('/')[0]
+    ?.split(':')[0]
+    ?.toLowerCase();
+  if (!host) {
+    return false;
+  }
+  return (
+    host === '127.0.0.1' ||
+    host === 'localhost' ||
+    host === '10.0.2.2' ||
+    host === DEFAULT_LAN_HOST.toLowerCase() ||
+    host.startsWith('192.168.') ||
+    /^10\.\d+\.\d+\.\d+$/.test(host)
+  );
+}
+
+/** Candidate API bases — tried in order until /actuator/health succeeds. */
 function buildCandidates(): string[] {
   if (!__DEV__) {
     return [requireProductionApiBaseUrl()];
   }
-  const fromEnv = process.env.API_BASE_URL?.trim();
+  const fromEnv = process.env.API_BASE_URL?.trim()?.replace(/\/$/, '');
+  // Production/staging URL in .env wins — never fall back to localhost/LAN.
+  if (fromEnv && !isLocalDevHost(fromEnv)) {
+    return [fromEnv];
+  }
   const lanHost = process.env.DEV_LAN_HOST?.trim() || DEFAULT_LAN_HOST;
   const list = [
     fromEnv,
