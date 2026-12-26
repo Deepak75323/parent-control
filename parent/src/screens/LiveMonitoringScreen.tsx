@@ -39,6 +39,7 @@ import {LiveStreamViewport} from '../components/liveMonitoring/LiveStreamViewpor
 import {cameraFacingFromStream, type CameraFacing} from '../components/liveMonitoring/remoteControlCoords';
 import {RemoteControlActionModals} from '../components/liveMonitoring/RemoteControlActionModals';
 import {PreSessionLauncher} from '../components/liveMonitoring/PreSessionLauncher';
+import {CameraUnlockModal} from '../components/CameraUnlockModal';
 import {STREAM_COLORS} from '../components/liveMonitoring/layout';
 import {useRealtimeStore} from '../store/realtimeStore';
 import {streamFailureMessage} from '../utils/streamFailureMessages';
@@ -76,7 +77,8 @@ export function LiveMonitoringScreen({navigation, route}: Props) {
   const streamingState = useRealtimeStore(s => s.streamingState);
   const liveStatus = useRealtimeStore(s => s.deviceStatuses[deviceId]);
   const [session, setSession] = useState<ScreenShareSession | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Must start false — true disables launcher buttons and blocks CAMERA auto-start forever.
+  const [loading, setLoading] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [connecting, setConnecting] = useState(false);
@@ -86,6 +88,10 @@ export function LiveMonitoringScreen({navigation, route}: Props) {
   const [streamType, setStreamType] = useState<StreamType>(initialStream ?? 'CAMERA');
   const [pinUnlocked, setPinUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState('');
+  /** Session gate for CAMERA — separate from parent PIN / chat decrypt. */
+  const [cameraUnlocked, setCameraUnlocked] = useState(false);
+  const [cameraUnlockOpen, setCameraUnlockOpen] = useState(false);
+  const pendingCameraStart = useRef(false);
   const [pipVisible, setPipVisible] = useState(true);
   const [remoteControlEnabled, setRemoteControlEnabled] = useState(false);
   const [remoteActionModal, setRemoteActionModal] = useState<'type' | 'launch' | null>(null);
@@ -399,6 +405,20 @@ export function LiveMonitoringScreen({navigation, route}: Props) {
     [deviceId, needsPinForScreen, pinInput, silentScreenCapable, liveStatus, mediaProjectionGranted, mediaProjectionConsentState],
   );
 
+  const requestStart = useCallback(
+    (type: StreamType) => {
+      autoStartDone.current = true;
+      setStartError(null);
+      if (type === 'CAMERA' && !cameraUnlocked) {
+        pendingCameraStart.current = true;
+        setCameraUnlockOpen(true);
+        return;
+      }
+      void start(type);
+    },
+    [cameraUnlocked, start],
+  );
+
   useEffect(() => {
     if (session || autoStartDone.current || loading) {
       return;
@@ -410,9 +430,15 @@ export function LiveMonitoringScreen({navigation, route}: Props) {
     if (target === 'SCREEN' && needsPinForScreen && !pinInput) {
       return;
     }
+    if (target === 'CAMERA' && !cameraUnlocked) {
+      autoStartDone.current = true;
+      pendingCameraStart.current = true;
+      setCameraUnlockOpen(true);
+      return;
+    }
     autoStartDone.current = true;
     void start(target);
-  }, [initialStream, session, loading, needsPinForScreen, pinInput, start]);
+  }, [initialStream, session, loading, needsPinForScreen, pinInput, cameraUnlocked, start]);
 
   const teardownSession = useCallback(async () => {
     if (!session) return;
@@ -692,11 +718,7 @@ export function LiveMonitoringScreen({navigation, route}: Props) {
           needsPin={needsPinForScreen}
           pinInput={pinInput}
           onPinChange={setPinInput}
-          onStart={type => {
-            autoStartDone.current = true;
-            setStartError(null);
-            void start(type);
-          }}
+          onStart={requestStart}
           onBack={() => navigation.goBack()}
           topInset={insets.top}
           bottomInset={insets.bottom}
@@ -705,6 +727,22 @@ export function LiveMonitoringScreen({navigation, route}: Props) {
           screenShareBlockedReason={screenShareBlockedReason}
         />
       )}
+      <CameraUnlockModal
+        visible={cameraUnlockOpen}
+        onCancel={() => {
+          setCameraUnlockOpen(false);
+          pendingCameraStart.current = false;
+        }}
+        onOpenSettings={() => navigation.navigate('CameraPassword')}
+        onUnlocked={() => {
+          setCameraUnlocked(true);
+          setCameraUnlockOpen(false);
+          if (pendingCameraStart.current) {
+            pendingCameraStart.current = false;
+            void start('CAMERA');
+          }
+        }}
+      />
       <RemoteControlActionModals
         deviceId={deviceId}
         visible={remoteActionModal}
