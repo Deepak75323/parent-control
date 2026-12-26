@@ -16,6 +16,7 @@ import {LocationScreen} from '../screens/LocationScreen';
 import {AlertsScreen} from '../screens/AlertsScreen';
 import {SettingsScreen} from '../screens/SettingsScreen';
 import {ParentPinScreen} from '../screens/ParentPinScreen';
+import {CameraPasswordScreen} from '../screens/CameraPasswordScreen';
 import {ChildLoginPasswordScreen} from '../screens/ChildLoginPasswordScreen';
 import {FamilyHandleScreen} from '../screens/FamilyHandleScreen';
 import {PoliciesScreen} from '../screens/PoliciesScreen';
@@ -51,6 +52,7 @@ export type RootStackParamList = {
   Settings: undefined;
   Support: undefined;
   ParentPin: undefined;
+  CameraPassword: undefined;
   FamilyHandle: {afterSetup?: 'pairing'} | undefined;
   ChildLoginPassword: {afterSetup?: 'DeviceList'} | undefined;
   AuditLog: undefined;
@@ -96,6 +98,7 @@ export function RootNavigator() {
           <Stack.Screen name="Settings" component={SettingsScreen} />
           <Stack.Screen name="Support" component={SupportScreen} />
           <Stack.Screen name="ParentPin" component={ParentPinScreen} />
+          <Stack.Screen name="CameraPassword" component={CameraPasswordScreen} />
           <Stack.Screen name="FamilyHandle" component={FamilyHandleScreen} />
           <Stack.Screen name="ChildLoginPassword" component={ChildLoginPasswordScreen} />
           <Stack.Screen name="Subscription" component={SubscriptionScreen} />
