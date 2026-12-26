@@ -6,6 +6,7 @@ import type {
   LocationPoint,
   NotificationItem,
 } from '../types/api';
+import {retainLiveMessagesAfterApiSync} from '../lib/chatThreadMerge';
 
 export type StreamingStateLive = {
   roomId: string;
@@ -324,10 +325,11 @@ export const useRealtimeStore = create<RealtimeState>(set => ({
     })),
   syncLiveChatMessagesFromApi: (roomId, messages) =>
     set(state => ({
-      liveChatMessages: [
-        ...state.liveChatMessages.filter(message => message.roomId !== roomId),
-        ...messages,
-      ].slice(-200),
+      liveChatMessages: retainLiveMessagesAfterApiSync(
+        roomId,
+        state.liveChatMessages,
+        messages,
+      ).slice(-200),
     })),
   notifyChatRoomDeleted: () =>
     set(state => ({chatRoomsEpoch: state.chatRoomsEpoch + 1})),

@@ -1,6 +1,8 @@
 import {Client, type IMessage} from '@stomp/stompjs';
 import SockJS from 'sockjs-client';
+import {refreshAccessToken} from '../api/client';
 import {useAuthStore} from '../auth/authStore';
+import {accessTokenNeedsRefresh} from '../lib/accessTokenExpiry';
 import {dispatchChatCallSignal} from '../lib/chatCallSignals';
 import {useRealtimeStore} from './realtimeStore';
 import {
@@ -11,7 +13,10 @@ import {shouldStartNewHandshake} from './websocketConnectPolicy';
 import type {AlertItem, NotificationItem, LocationPoint, ChatInviteItem, ChatMessageItem} from '../types/api';
 
 let client: Client | null = null;
+let connectToken: string | null = null;
 let handshakeWatchdog: ReturnType<typeof setTimeout> | null = null;
+let refreshThenConnect = false;
+let allowExpiredHandshake = false;
 
 function clearHandshakeWatchdog(): void {
   if (handshakeWatchdog) {
@@ -43,15 +48,35 @@ export function connectWebSocket(): void {
     return;
   }
   if (
+    accessTokenNeedsRefresh(token, Date.now()) &&
+    !refreshThenConnect &&
+    !allowExpiredHandshake
+  ) {
+    refreshThenConnect = true;
+    void refreshAccessToken()
+      .then(result => {
+        allowExpiredHandshake = result.status !== 'ok';
+      })
+      .finally(() => {
+        refreshThenConnect = false;
+        connectWebSocket();
+        allowExpiredHandshake = false;
+      });
+    return;
+  }
+  if (
     !shouldStartNewHandshake({
       connected: Boolean(client?.connected),
       active: Boolean(client?.active),
+      connectToken,
+      accessToken: token,
     })
   ) {
     return;
   }
 
   disconnectWebSocket();
+  connectToken = token;
 
   const url = wsUrl();
   client = new Client({
@@ -62,6 +87,19 @@ export function connectWebSocket(): void {
     connectionTimeout: 12_000,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
+    beforeConnect: async () => {
+      let latest = useAuthStore.getState().accessToken;
+      if (latest && accessTokenNeedsRefresh(latest, Date.now())) {
+        const refreshed = await refreshAccessToken();
+        if (refreshed.status === 'ok') {
+          latest = refreshed.accessToken;
+        }
+      }
+      if (client && latest) {
+        client.connectHeaders = {Authorization: `Bearer ${latest}`};
+        connectToken = latest;
+      }
+    },
     onConnect: () => {
       clearHandshakeWatchdog();
       useRealtimeStore.getState().setWsConnected(true);
@@ -360,5 +398,6 @@ export function disconnectWebSocket(): void {
     void client.deactivate();
     client = null;
   }
+  connectToken = null;
   useRealtimeStore.getState().setWsConnected(false);
 }

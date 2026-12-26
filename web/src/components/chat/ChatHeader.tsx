@@ -16,6 +16,8 @@ type Props = {
   showInvite?: boolean;
   onToggleInvite?: () => void;
   onToggleSearch?: () => void;
+  onRefresh?: () => void;
+  refreshing?: boolean;
   onOpenChatPip?: () => void;
   chatDark?: boolean;
   onToggleChatDark?: () => void;
@@ -47,6 +49,8 @@ export function ChatHeader({
   showInvite = false,
   onToggleInvite,
   onToggleSearch,
+  onRefresh,
+  refreshing = false,
   onOpenChatPip,
   chatDark = false,
   onToggleChatDark,
@@ -217,6 +221,21 @@ export function ChatHeader({
             </svg>
           </button>
         ) : null}
+        {onRefresh ? (
+          <button
+            type="button"
+            className={`chat-icon-btn${refreshing ? ' chat-icon-btn--spin' : ''}`}
+            aria-label="Refresh notes"
+            aria-busy={refreshing}
+            title="Refresh notes"
+            disabled={busy || refreshing}
+            onClick={onRefresh}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <path d="M21 12a9 9 0 1 1-2.6-6.3" />
+              <path d="M21 3v6h-6" />
+            </svg>
+          </button>
+        ) : null}
         {onToggleSearch ? (
           <button
             type="button"
@@ -298,6 +317,19 @@ export function ChatHeader({
                     onOpenInfoPanel();
                   }}>
                   {compact ? 'Parent notes help' : 'Show parent notes help'}
+                </button>
+              ) : null}
+              {onRefresh ? (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="chat-header-dropdown-item"
+                  disabled={busy || refreshing}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onRefresh();
+                  }}>
+                  Refresh notes
                 </button>
               ) : null}
               {onToggleInvite ? (

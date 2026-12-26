@@ -27,13 +27,12 @@ import {setChatViewUnlocked} from '../lib/chatViewUnlock';
 import {isChatDarkMode, setChatDarkMode, subscribeChatDarkMode} from '../lib/chatDarkMode';
 import {openChatPip} from '../livestream/meetPipWindow';
 import {isMobilePipViewport} from '../livestream/pipLayout';
-import {isHiddenByChatClearWatermark} from '../lib/chatClearWatermark';
 import {
   isShowDeletedMessagesForOwner,
-  messageForOwnerDeletedView,
   setShowDeletedMessagesForOwner,
   subscribeShowDeletedMessagesForOwner,
 } from '../lib/ownerDeletedMessages';
+import {mergeRoomThreadMessages} from '../lib/chatThreadMerge';
 import {deletedNoticeTombstone, deletedNoticeVisibleUntil, withDeletedNoticeRead} from '../lib/deletedNotice';
 import {groupMessagesByDate} from '../lib/chatMessageGrouping';
 import {resolveOwnSenderUserId, withResolvedOwnership} from '../lib/chatMessageOwnership';
@@ -42,7 +41,6 @@ import {receiptStatusForViewer} from '../lib/chatReceiptPrivacy';
 import {
   advanceReadCursor,
   isAfterReadCursor,
-  mergeChatUnreadFlag,
   previousMessageId,
   unreadAfterCursor,
 } from '../lib/chatUnreadMerge';
@@ -55,6 +53,7 @@ import {formatPartnerPresenceLabel} from '../lib/parentPresence';
 import {isChatDmsEnabled, isChatFriendsEnabled} from '../lib/chatFriendsFeature';
 import {acceptChatMediaFiles} from '../lib/chatMediaUpload';
 import {useRealtimeStore} from '../realtime/realtimeStore';
+import {connectWebSocket} from '../realtime/websocket';
 import {ChatMessageMedia} from '../components/ChatMessageMedia';
 import {ChatVoiceNotePlayer} from '../components/chat/ChatVoiceNotePlayer';
 import {DeletedMessagesPinUnlockDialog} from '../components/DeletedMessagesPinUnlockDialog';
@@ -140,6 +139,7 @@ export function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refreshingNotes, setRefreshingNotes] = useState(false);
   const [editingMessageId, setEditingMessageId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState('');
   const [replyingTo, setReplyingTo] = useState<ChatMessageItem | null>(null);
@@ -673,97 +673,23 @@ export function ChatPage() {
       return [];
     }
     const loadedAt = messagesLoadedAt[selectedRoomId] ?? 0;
-    const globalClearedAt = chatClearedAt[selectedRoomId];
-    const personalClearedAt = personalChatClearedAt[selectedRoomId];
-    const ownerDeletedView = showDeletedMessages && Boolean(selectedRoom?.owner);
-    const byId = new Map<string, ChatMessageItem>();
-
-    for (const message of apiMessages) {
-      if (message.roomId !== selectedRoomId) {
-        continue;
-      }
-      if (
-        selectedChannelId &&
-        message.channelId &&
-        message.channelId !== selectedChannelId
-      ) {
-        continue;
-      }
-      const visible = messageForOwnerDeletedView(message, {
-        removedForEveryone: Boolean(deletedChatMessageIds[message.id]),
-        showDeleted: showDeletedMessages,
-        viewerIsRoomOwner: Boolean(selectedRoom?.owner),
-        nowMs: presenceNowMs,
-      });
-      if (!visible) {
-        continue;
-      }
-      const createdMs = new Date(visible.createdAt).getTime();
-      if (
-        isHiddenByChatClearWatermark({
-          createdMs,
-          globalClearedAtMs: globalClearedAt,
-          personalClearedAtMs: personalClearedAt,
-          ownerDeletedView,
-        })
-      ) {
-        continue;
-      }
-      byId.set(visible.id, visible);
-    }
-
-    if (loadedAt > 0) {
-      for (const message of liveChatMessages) {
-        if (message.roomId !== selectedRoomId) {
-          continue;
-        }
-        if (
-          selectedChannelId &&
-          message.channelId &&
-          message.channelId !== selectedChannelId
-        ) {
-          continue;
-        }
-        const visible = messageForOwnerDeletedView(message, {
-          removedForEveryone: Boolean(deletedChatMessageIds[message.id]),
-          showDeleted: showDeletedMessages,
-          viewerIsRoomOwner: Boolean(selectedRoom?.owner),
-          nowMs: presenceNowMs,
-        });
-        if (!visible) {
-          continue;
-        }
-        const createdMs = new Date(visible.createdAt).getTime();
-        if (
-          isHiddenByChatClearWatermark({
-            createdMs,
-            globalClearedAtMs: globalClearedAt,
-            personalClearedAtMs: personalClearedAt,
-            ownerDeletedView,
-          })
-        ) {
-          continue;
-        }
-        if (createdMs <= loadedAt && !byId.has(visible.id)) {
-          continue;
-        }
-        const existing = byId.get(visible.id);
-        byId.set(
-          visible.id,
-          existing
-            ? {
-                ...existing,
-                ...visible,
-                deleted: Boolean(existing.deleted || visible.deleted),
-                unread: mergeChatUnreadFlag(existing.unread, visible.unread),
-              }
-            : visible,
-        );
-      }
-    }
+    const merged = mergeRoomThreadMessages({
+      roomId: selectedRoomId,
+      channelId: selectedChannelId,
+      apiMessages,
+      liveChatMessages,
+      snapshotReady: loadedAt > 0,
+      loadedAtMs: loadedAt,
+      deletedChatMessageIds,
+      showDeletedMessages,
+      viewerIsRoomOwner: Boolean(selectedRoom?.owner),
+      nowMs: presenceNowMs,
+      globalClearedAtMs: chatClearedAt[selectedRoomId],
+      personalClearedAtMs: personalChatClearedAt[selectedRoomId],
+    });
 
     return withMonotonicReceiptStatuses(
-      Array.from(byId.values())
+      merged
         .map(message => withResolvedOwnership(message, ownSenderUserId))
         .map(message => {
           const patch = receiptPatches[message.id];
@@ -774,10 +700,7 @@ export function ChatPage() {
             receiptStatus: receiptStatusForViewer(rawStatus, profile?.readReceiptsEnabled),
           };
           return reactions !== message.reactions ? {...withReceipt, reactions} : withReceipt;
-        })
-        .sort(
-          (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime(),
-        ),
+        }),
     );
   }, [
     apiMessages,
@@ -933,7 +856,7 @@ export function ChatPage() {
     let cancelled = false;
     void (async () => {
       const next: Record<string, string> = {};
-      for (const message of apiMessages) {
+      for (const message of messages) {
         if (!message.body) {
           continue;
         }
@@ -958,7 +881,7 @@ export function ChatPage() {
     return () => {
       cancelled = true;
     };
-  }, [chatDecrypted, apiMessages]);
+  }, [chatDecrypted, messages]);
 
   function revealMessageBody(message: {id: string; body?: string | null}): string {
     if (!message.body) {
@@ -1587,6 +1510,25 @@ export function ChatPage() {
     void loadRoomMembers(selectedRoomId);
     // Do not depend on `rooms` — room-list bumps after send would clear/reload the thread.
   }, [selectedRoomId, selectedChannelId, loadMessages, loadRoomMembers]);
+
+  useEffect(() => {
+    if (!selectedRoomId) {
+      return;
+    }
+    const refreshIfVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void loadMessages(selectedRoomId, selectedChannelId);
+      }
+    };
+    const timer = window.setInterval(refreshIfVisible, 4000);
+    window.addEventListener('focus', refreshIfVisible);
+    document.addEventListener('visibilitychange', refreshIfVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refreshIfVisible);
+      document.removeEventListener('visibilitychange', refreshIfVisible);
+    };
+  }, [selectedRoomId, selectedChannelId, loadMessages]);
 
   useEffect(() => {
     if (!selectedRoomId) {
@@ -2844,6 +2786,31 @@ export function ChatPage() {
     );
   }
 
+  const handleRefreshNotes = useCallback(async () => {
+    if (!selectedRoomId || refreshingNotes) {
+      return;
+    }
+    setRefreshingNotes(true);
+    setError(null);
+    try {
+      connectWebSocket();
+      await Promise.all([
+        loadRooms(),
+        loadMessages(selectedRoomId, selectedChannelId),
+        loadRoomMembers(selectedRoomId),
+      ]);
+    } finally {
+      setRefreshingNotes(false);
+    }
+  }, [
+    selectedRoomId,
+    selectedChannelId,
+    refreshingNotes,
+    loadRooms,
+    loadMessages,
+    loadRoomMembers,
+  ]);
+
   const headerMenuActions = selectedRoom
     ? [
         ...(unreadCount > 0
@@ -3327,6 +3294,8 @@ export function ChatPage() {
                   onOpenInfoPanel={workspace.openInfoPanel}
                   onToggleInvite={() => setShowInvite(prev => !prev)}
                   onToggleSearch={() => setSearchOpen(prev => !prev)}
+                  onRefresh={() => void handleRefreshNotes()}
+                  refreshing={refreshingNotes}
                   onOpenChatPip={
                     isMobilePipViewport()
                       ? undefined
