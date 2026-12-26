@@ -143,6 +143,8 @@ export function ProfileScreen({navigation}: {navigation: Nav}) {
             <View style={styles.divider} />
             <MenuRow icon="🔒" label="Parent password" sub="Protects screen sharing and sensitive actions" onPress={() => navigation.navigate('ParentPin')} />
             <View style={styles.divider} />
+            <MenuRow icon="📷" label="Camera password" sub="Separate password for camera live view" onPress={() => navigation.navigate('CameraPassword')} />
+            <View style={styles.divider} />
             <MenuRow icon="💳" label="Subscription" sub="Plan & billing" onPress={() => navigation.navigate('Subscription')} />
           </SectionGroup>
 
