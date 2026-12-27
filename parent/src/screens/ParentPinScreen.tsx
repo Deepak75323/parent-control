@@ -5,6 +5,7 @@ import {RootStackParamList} from '../navigation/RootNavigator';
 import {parentPinApi} from '../services/api';
 import {Card, FormField, HeroBlock, PrimaryBtn, ScreenShell} from '../components/AppScreen';
 import {appAlert} from '../utils/appAlert';
+import {parentPasswordError} from '../lib/parentPassword';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ParentPin'>;
 
@@ -20,11 +21,9 @@ export function ParentPinScreen({navigation}: Props) {
   }, []);
 
   const savePin = async () => {
-    if (pin.length < 8 || !/[A-Za-z]/.test(pin) || !/\d/.test(pin)) {
-      appAlert(
-        'Password',
-        'Use at least 8 characters with a letter and a number (needed for offline unlock safety).',
-      );
+    const passwordError = parentPasswordError(pin);
+    if (passwordError) {
+      appAlert('Password', passwordError);
       return;
     }
     setSaving(true);
@@ -59,7 +58,7 @@ export function ParentPinScreen({navigation}: Props) {
       <HeroBlock
         eyebrow="Security"
         title="Parent password"
-        subtitle="Used to unlock child protection settings and sensitive parent actions. At least 8 characters with a letter and a number."
+        subtitle="Used to unlock child protection settings and sensitive parent actions. At least 6 characters — a 6-digit PIN or any password."
       />
 
       {status ? (

@@ -8,6 +8,6 @@ import lombok.Data;
 public class ParentPinRequest {
 
   @NotBlank
-  @Size(min = 4, max = 64)
+  @Size(min = 6, max = 64)
   private String pin;
 }

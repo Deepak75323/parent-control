@@ -9,18 +9,26 @@ import org.junit.jupiter.api.Test;
 class ParentPinStrengthTest {
 
   @Test
-  void acceptsStrongPassword() {
-    assertThatCode(() -> ParentPinService.validatePinStrength("Secure99"))
+  void acceptsSixDigitPin() {
+    assertThatCode(() -> ParentPinService.validatePinStrength("123456"))
         .doesNotThrowAnyException();
   }
 
   @Test
-  void rejectsShortOrWeakPasswords() {
-    assertThatThrownBy(() -> ParentPinService.validatePinStrength("Ab1"))
+  void acceptsAnyPasswordWithAtLeastSixCharacters() {
+    assertThatCode(() -> ParentPinService.validatePinStrength("Deep12"))
+        .doesNotThrowAnyException();
+    assertThatCode(() -> ParentPinService.validatePinStrength("parent"))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void rejectsPasswordsShorterThanSixCharacters() {
+    assertThatThrownBy(() -> ParentPinService.validatePinStrength("12345"))
         .isInstanceOf(BusinessException.class);
-    assertThatThrownBy(() -> ParentPinService.validatePinStrength("abcdefgh"))
+    assertThatThrownBy(() -> ParentPinService.validatePinStrength("Deep1"))
         .isInstanceOf(BusinessException.class);
-    assertThatThrownBy(() -> ParentPinService.validatePinStrength("12345678"))
+    assertThatThrownBy(() -> ParentPinService.validatePinStrength("     "))
         .isInstanceOf(BusinessException.class);
   }
 }
