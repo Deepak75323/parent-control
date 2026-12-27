@@ -18,6 +18,7 @@ import {useLogout} from '../auth/useLogout';
 import {useConfirmDialog} from '../hooks/useConfirmDialog';
 import {chatDisplayNickname} from '../lib/chatDisplayNickname';
 import {validateDeletedMessagesPinForm} from '../lib/deletedMessagesPin';
+import {PARENT_PASSWORD_MAX_LENGTH, parentPasswordError} from '../lib/parentPassword';
 import {AutoGreetingSettingsCard} from '../components/AutoGreetingSettingsCard';
 import {CameraPasswordSettingsCard} from '../components/CameraPasswordSettingsCard';
 import {FingerprintSettingsCard} from '../components/ParentWebAuthnSetup';
@@ -114,8 +115,9 @@ export function SettingsPage() {
 
   const onSetPin = async (e: FormEvent) => {
     e.preventDefault();
-    if (!/^\d{4,8}$/.test(pin)) {
-      setPinMsg('PIN must be 4–8 digits');
+    const passwordError = parentPasswordError(pin);
+    if (passwordError) {
+      setPinMsg(passwordError);
       return;
     }
     setBusy(true);
@@ -124,9 +126,9 @@ export function SettingsPage() {
       await parentPinApi.setPin(pin);
       setPin('');
       setPinConfigured(true);
-      setPinMsg('PIN saved');
+      setPinMsg('Password saved');
     } catch {
-      setPinMsg('Could not save PIN');
+      setPinMsg('Could not save password');
     } finally {
       setBusy(false);
     }
@@ -469,7 +471,7 @@ export function SettingsPage() {
       <div className="page-header">
         <div>
           <h1>Settings</h1>
-          <p className="muted">Account, parent PIN, family handle, and chat nickname.</p>
+          <p className="muted">Account, parent password, family handle, and chat nickname.</p>
         </div>
       </div>
       {error ? <div className="error">{error}</div> : null}
@@ -502,27 +504,26 @@ export function SettingsPage() {
       </div>
 
       <div className="card">
-        <h2>Parent PIN</h2>
+        <h2>Parent password</h2>
         <p className="muted">
           {pinConfigured
-            ? 'PIN is configured. Required for silent screen streaming.'
-            : 'No PIN yet — set one to unlock silent screen share.'}
+            ? 'Password is configured. Required for silent screen streaming. Use a 6-digit PIN or any password with at least 6 characters.'
+            : 'No password yet — set a 6-digit PIN or any password with at least 6 characters to unlock silent screen share.'}
         </p>
         <form className="form-row" onSubmit={e => void onSetPin(e)}>
           <label>
-            PIN (4–8 digits)
+            Password (at least 6 characters)
             <input
               type="password"
-              inputMode="numeric"
               autoComplete="off"
               value={pin}
               onChange={e => setPin(e.target.value)}
-              maxLength={8}
+              maxLength={PARENT_PASSWORD_MAX_LENGTH}
             />
           </label>
           <div className="btn-row">
             <button type="submit" className="btn primary" disabled={busy}>
-              {pinConfigured ? 'Update PIN' : 'Set PIN'}
+              {pinConfigured ? 'Update password' : 'Set password'}
             </button>
             <button type="button" className="btn ghost" disabled={busy} onClick={() => void onVerifyPin()}>
               Verify

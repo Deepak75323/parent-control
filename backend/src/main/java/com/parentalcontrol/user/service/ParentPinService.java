@@ -37,17 +37,9 @@ public class ParentPinService {
   }
 
   public static void validatePinStrength(String pin) {
-    if (pin == null || pin.length() < 8) {
+    if (pin == null || pin.isBlank() || pin.trim().length() < 6 || pin.length() > 64) {
       throw new BusinessException(
-          ErrorCode.VALIDATION_ERROR,
-          MessageConstants.PIN_MUST_BE_AT_LEAST_8_CHARACTERS_WITH_LETTER_AND_DIGIT);
-    }
-    boolean hasLetter = pin.chars().anyMatch(Character::isLetter);
-    boolean hasDigit = pin.chars().anyMatch(Character::isDigit);
-    if (!hasLetter || !hasDigit) {
-      throw new BusinessException(
-          ErrorCode.VALIDATION_ERROR,
-          MessageConstants.PIN_MUST_BE_AT_LEAST_8_CHARACTERS_WITH_LETTER_AND_DIGIT);
+          ErrorCode.VALIDATION_ERROR, MessageConstants.PIN_MUST_BE_AT_LEAST_6_CHARACTERS);
     }
   }
 
